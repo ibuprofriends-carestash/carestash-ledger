@@ -140,3 +140,17 @@ CREATE TABLE IF NOT EXISTS doctor_availability (
     CONSTRAINT fk_doctor_availability_user FOREIGN KEY (doctor_id)
         REFERENCES users(id) ON DELETE CASCADE
 );
+
+
+-- US-24: Timestamp patient record activities
+CREATE TABLE IF NOT EXISTS activity_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    patient_id INT NOT NULL,
+    admin_id INT NOT NULL,
+    performed_by VARCHAR(50) NOT NULL,
+    action VARCHAR(50) NOT NULL,
+    description VARCHAR(255),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_activity_patient (patient_id, created_at)
+);
+

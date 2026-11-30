@@ -1,6 +1,9 @@
+
 <?php
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/activity_log.php';
+require_once __DIR__ . '/../includes/record_guard.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -8,12 +11,24 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $patientId = (int)($_POST['patient_id'] ?? 0);
-$returnUrl = $patientId > 0 ? 'view.php?id=' . $patientId : 'dashboard.php';
+
+$returnUrl = $patientId > 0
+    ? 'view.php?id=' . $patientId
+    : 'dashboard.php';
+
 $sessionToken = $_SESSION['csrf_token'] ?? '';
 $postedToken = $_POST['csrf_token'] ?? '';
 
-if (!is_string($postedToken) || $sessionToken === '' || !hash_equals($sessionToken, $postedToken)) {
-    $_SESSION['flash'] = ['type' => 'danger', 'message' => 'The request expired. Please try again.'];
+if (
+    !is_string($postedToken) ||
+    $sessionToken === '' ||
+    !hash_equals($sessionToken, $postedToken)
+) {
+    $_SESSION['flash'] = [
+        'type' => 'danger',
+        'message' => 'The request expired. Please try again.'
+    ];
+
     header('Location: ' . $returnUrl);
     exit;
 }
@@ -28,60 +43,127 @@ $clinicianName = trim($_POST['clinician_name'] ?? '');
 $licenseNumber = trim($_POST['license_number'] ?? '');
 
 $validDate = static function (string $value): bool {
-    $date = DateTime::createFromFormat('!Y-m-d', $value);
+
+    $date = DateTime::createFromFormat(
+        '!Y-m-d',
+        $value
+    );
+
     $errors = DateTime::getLastErrors();
+
     return $date !== false
         && $date->format('Y-m-d') === $value
-        && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0));
+        && (
+            $errors === false ||
+            (
+                $errors['warning_count'] === 0 &&
+                $errors['error_count'] === 0
+            )
+        );
 };
 
 $hasLeaveDates = $leaveFrom !== '' || $leaveTo !== '';
+
 $leaveDatesValid = !$hasLeaveDates
-    || ($leaveFrom !== '' && $leaveTo !== '' && $validDate($leaveFrom) && $validDate($leaveTo) && $leaveFrom <= $leaveTo);
+    || (
+        $leaveFrom !== '' &&
+        $leaveTo !== '' &&
+        $validDate($leaveFrom) &&
+        $validDate($leaveTo) &&
+        $leaveFrom <= $leaveTo
+    );
 
 if (
-    $patientId <= 0
-    || !$validDate($examinationDate)
-    || $examinationDate > date('Y-m-d')
-    || $purpose === ''
-    || strlen($purpose) > 150
-    || $findings === ''
-    || $recommendation === ''
-    || !$leaveDatesValid
-    || !preg_match('/^.{1,100}$/us', $clinicianName)
-    || strlen($licenseNumber) > 50
+    $patientId <= 0 ||
+    !$validDate($examinationDate) ||
+    $examinationDate > date('Y-m-d') ||
+    $purpose === '' ||
+    strlen($purpose) > 150 ||
+    $findings === '' ||
+    $recommendation === '' ||
+    !$leaveDatesValid ||
+    !preg_match('/^.{1,100}$/us', $clinicianName) ||
+    strlen($licenseNumber) > 50
 ) {
-    $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Complete the certificate fields and check the dates and clinician details.'];
+    $_SESSION['flash'] = [
+        'type' => 'danger',
+        'message' => 'Complete the certificate fields and check the dates and clinician details.'
+    ];
+
     header('Location: ' . $returnUrl);
     exit;
 }
 
-$patientStmt = $pdo->prepare("SELECT id FROM patients WHERE id = ?");
-$patientStmt->execute([$patientId]);
-if (!$patientStmt->fetch()) {
-    $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Patient record not found.'];
-    header('Location: dashboard.php');
+try {
+
+    $pdo->beginTransaction();
+
+    // US-11: Reject invalid patient records.
+    requireValidPatient($pdo, $patientId);
+
+    $stmt = $pdo->prepare("
+        INSERT INTO medical_certificates (
+            patient_id,
+            account_id,
+            examination_date,
+            purpose,
+            findings,
+            recommendation,
+            leave_from,
+            leave_to,
+            clinician_name,
+            license_number
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ");
+
+    $stmt->execute([
+        $patientId,
+        (int)$_SESSION['admin_id'],
+        $examinationDate,
+        $purpose,
+        $findings,
+        $recommendation,
+        $leaveFrom !== '' ? $leaveFrom : null,
+        $leaveTo !== '' ? $leaveTo : null,
+        $clinicianName,
+        $licenseNumber !== '' ? $licenseNumber : null
+    ]);
+
+    $certificateId = (int)$pdo->lastInsertId();
+
+    // US-24: Timestamp certificate creation.
+    logActivity(
+        $pdo,
+        $patientId,
+        'CERTIFICATE_CREATE',
+        'Medical certificate draft generated.'
+    );
+
+    $pdo->commit();
+
+    header(
+        'Location: medical_certificate.php?id=' .
+        $certificateId
+    );
+
+    exit;
+
+} catch (Throwable $e) {
+
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    error_log('Medical certificate creation failed.');
+
+    $_SESSION['flash'] = [
+        'type' => 'danger',
+        'message' => $e instanceof RecordValidityException
+            ? $e->getMessage()
+            : 'Unable to generate medical certificate.'
+    ];
+
+    header('Location: ' . $returnUrl);
     exit;
 }
-
-$stmt = $pdo->prepare("
-    INSERT INTO medical_certificates
-        (patient_id, account_id, examination_date, purpose, findings, recommendation,
-         leave_from, leave_to, clinician_name, license_number)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-");
-$stmt->execute([
-    $patientId,
-    (int)$_SESSION['admin_id'],
-    $examinationDate,
-    $purpose,
-    $findings,
-    $recommendation,
-    $leaveFrom !== '' ? $leaveFrom : null,
-    $leaveTo !== '' ? $leaveTo : null,
-    $clinicianName,
-    $licenseNumber !== '' ? $licenseNumber : null,
-]);
-
-header('Location: medical_certificate.php?id=' . (int)$pdo->lastInsertId());
-exit;
