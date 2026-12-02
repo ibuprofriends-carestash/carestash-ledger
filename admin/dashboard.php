@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
@@ -80,9 +79,15 @@ include __DIR__ . '/includes/header.php';
         </p>
     </div>
 
-    <a href="create.php" class="btn btn-success px-4">
-        + Add patient
-    </a>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="user_create.php?role=Doctor" class="btn btn-outline-success px-3">
+            + Add doctor
+        </a>
+
+        <a href="create.php" class="btn btn-success px-4">
+            + Add patient
+        </a>
+    </div>
 
 </div>
 
