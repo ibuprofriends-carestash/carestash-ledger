@@ -6,6 +6,18 @@ if (!isset($_SESSION['USERID']) || $_SESSION['ROLE'] !== 'Doctor') {
     header("location: ../index.php");
     exit();
 }
+
+require_once __DIR__ . '/../config/database.php';
+
+$validCount = 0;
+$invalidCount = 0;
+try {
+    $validCount = (int)$pdo->query("SELECT COUNT(*) FROM patients WHERE record_status = 'Valid'")->fetchColumn();
+    $invalidCount = (int)$pdo->query("SELECT COUNT(*) FROM patients WHERE record_status = 'Invalid'")->fetchColumn();
+} catch (Throwable $e) {
+    $validCount = 0;
+    $invalidCount = 0;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -22,7 +34,7 @@ if (!isset($_SESSION['USERID']) || $_SESSION['ROLE'] !== 'Doctor') {
     <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
         <div class="container">
-            <a class="navbar-brand fw-bold" href="#">CareStash Health | Doctor Portal</a>
+            <a class="navbar-brand fw-bold" href="index.php">CareStash Health | Doctor Portal</a>
             <div class="d-flex align-items-center">
                 <span class="text-white me-3 small">
                     Dr. <strong><?= ucwords(strtolower(htmlspecialchars($_SESSION['USERNAME'] ?? 'Doctor'))) ?></strong>
@@ -39,9 +51,21 @@ if (!isset($_SESSION['USERID']) || $_SESSION['ROLE'] !== 'Doctor') {
             <div class="col-md-12">
                 <div class="card shadow-sm border-0">
                     <div class="card-body p-4">
-                        <h1 class="h3 text-success mb-2">Doctor Dashboard</h1>
-                        <p class="text-muted mb-4">Review patient clinical profiles, manage medical care plans, and check your appointments.</p>
-                        
+                        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                            <div>
+                                <h1 class="h3 text-success mb-2">Doctor Dashboard</h1>
+                                <p class="text-muted mb-4">Review patient clinical profiles, manage medical care plans, and check your appointments.</p>
+                            </div>
+                            <div class="d-flex gap-2 small">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                                    Valid Records: <?= $validCount ?>
+                                </span>
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">
+                                    Invalid Records: <?= $invalidCount ?>
+                                </span>
+                            </div>
+                        </div>
+
                         <hr class="my-4">
 
                         <div class="row g-3">
@@ -49,21 +73,21 @@ if (!isset($_SESSION['USERID']) || $_SESSION['ROLE'] !== 'Doctor') {
                                 <div class="portal-feature">
                                     <h5 class="h6 text-dark fw-bold">Patient Records</h5>
                                     <p class="text-muted small mb-2">Access patient histories and case files.</p>
-                                    <a href="#" class="btn btn-sm btn-outline-success">View Patients</a>
+                                    <a href="patients.php" class="btn btn-sm btn-outline-success">View Patients</a>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="portal-feature">
                                     <h5 class="h6 text-dark fw-bold">Prescription Manager</h5>
                                     <p class="text-muted small mb-2">Issue or update medication profiles.</p>
-                                    <a href="#" class="btn btn-sm btn-outline-success">Manage Prescriptions</a>
+                                    <a href="prescriptions.php" class="btn btn-sm btn-outline-success">Manage Prescriptions</a>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="portal-feature">
                                     <h5 class="h6 text-dark fw-bold">Appointment Schedule</h5>
                                     <p class="text-muted small mb-2">Check your upcoming clinic hours.</p>
-                                    <a href="#" class="btn btn-sm btn-outline-success">View Schedule</a>
+                                    <a href="schedule.php" class="btn btn-sm btn-outline-success">View Schedule</a>
                                 </div>
                             </div>
                         </div>
