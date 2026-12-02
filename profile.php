@@ -14,7 +14,7 @@ $success = '';
 // Fetch user account details
 $stmt = $pdo->prepare("SELECT full_name, email, username, role FROM users WHERE id = :id");
 $stmt->execute([':id' => $_SESSION['USERID']]);
-$user = $stmt->fetch(PDO::FETCH_ASSOC);
+$user = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
 // Handle Password Update Form Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $passStmt->execute([':id' => $_SESSION['USERID']]);
     $userData = $passStmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!password_verify($current, $userData['password'])) {
+    if (!$userData || empty($userData['password']) || !password_verify($current, $userData['password'])) {
         $error = "Incorrect current password.";
     } elseif (strlen($new) < 8) {
         $error = "New password must be at least 8 characters long.";
@@ -45,8 +45,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Determine dashboard redirect link based on role
-$role = $user['role'] ?? 'patient';
-$dashboardLink = ($role === 'doctor') ? 'doctor/index.php' : (($role === 'admin') ? 'admin/index.php' : 'patient/index.php');
+$role = strtolower(trim($user['role'] ?? ($_SESSION['ROLE'] ?? 'patient')));
+if ($role === 'doctor') {
+    $dashboardLink = 'doctors/index.php';
+} elseif ($role === 'admin') {
+    $dashboardLink = 'admin/dashboard.php';
+} else {
+    $dashboardLink = 'patients/index.php';
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -63,9 +69,9 @@ $dashboardLink = ($role === 'doctor') ? 'doctor/index.php' : (($role === 'admin'
     <!-- Navbar -->
     <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
         <div class="container">
-            <a class="navbar-brand fw-bold" href="<?= $dashboardLink ?>">CareStash Health</a>
+            <a class="navbar-brand fw-bold" href="<?= htmlspecialchars($dashboardLink) ?>">CareStash Health</a>
             <div class="d-flex align-items-center">
-                <a href="<?= $dashboardLink ?>" class="btn btn-outline-light btn-sm me-2">Back to Dashboard</a>
+                <a href="<?= htmlspecialchars($dashboardLink) ?>" class="btn btn-outline-light btn-sm me-2">Back to Dashboard</a>
                 <a href="logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
             </div>
         </div>
@@ -76,16 +82,16 @@ $dashboardLink = ($role === 'doctor') ? 'doctor/index.php' : (($role === 'admin'
             <h2 class="h4 text-success mb-3">Account Profile</h2>
             <hr>
             <div class="mb-2">
-                <strong>Full Name:</strong> <?= htmlspecialchars($user['full_name']) ?>
+                <strong>Full Name:</strong> <?= htmlspecialchars($user['full_name'] ?? '') ?>
             </div>
             <div class="mb-2">
-                <strong>Email Address:</strong> <?= htmlspecialchars($user['email']) ?>
+                <strong>Email Address:</strong> <?= htmlspecialchars($user['email'] ?? '') ?>
             </div>
             <div class="mb-2">
-                <strong>Username:</strong> <?= htmlspecialchars($user['username']) ?>
+                <strong>Username:</strong> <?= htmlspecialchars($user['username'] ?? '') ?>
             </div>
             <div class="mb-2">
-                <strong>Account Role:</strong> <span class="badge bg-success text-uppercase"><?= htmlspecialchars($user['role']) ?></span>
+                <strong>Account Role:</strong> <span class="badge bg-success text-uppercase"><?= htmlspecialchars($user['role'] ?? '') ?></span>
             </div>
         </div>
 
