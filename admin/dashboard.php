@@ -65,307 +65,334 @@ unset($_SESSION['flash']);
 include __DIR__ . '/includes/header.php';
 ?>
 
-<div class="page-heading d-flex justify-content-between align-items-center flex-wrap gap-3">
+<style>
+    .admin-workspace-fluid {
+        max-width: 100%;
+    }
+    .admin-workspace-fluid .page-heading {
+        margin-bottom: 1rem;
+    }
+    .admin-workspace-fluid .summary-tile {
+        padding: 1rem 1.25rem;
+        height: 100%;
+    }
+    .admin-directory-table th,
+    .admin-directory-table td {
+        padding: 0.55rem 0.7rem;
+        vertical-align: middle;
+    }
+    .admin-row-actions {
+        white-space: nowrap;
+    }
+</style>
 
-    <div>
-        <p class="text-success fw-semibold text-uppercase small mb-1">
-            Clinic workspace
-        </p>
+<div class="container-fluid admin-workspace-fluid px-2 px-lg-3 pb-3">
 
-        <h1 class="h2 mb-1">Patient records</h1>
+    <div class="page-heading d-flex justify-content-between align-items-center flex-wrap gap-2">
 
-        <p class="text-muted mb-0">
-            A clear overview of your patients and their care records.
-        </p>
+        <div>
+            <p class="text-success fw-semibold text-uppercase small mb-1">
+                Clinic workspace
+            </p>
+
+            <h1 class="h3 mb-1">Patient records</h1>
+
+            <p class="text-muted small mb-0">
+                A clear overview of your patients and their care records.
+            </p>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="user_create.php?role=Doctor" class="btn btn-outline-success btn-sm px-3">
+                + Add doctor
+            </a>
+
+            <a href="create.php" class="btn btn-success btn-sm px-3">
+                + Add patient
+            </a>
+        </div>
+
     </div>
 
-    <div class="d-flex gap-2 flex-wrap">
-        <a href="user_create.php?role=Doctor" class="btn btn-outline-success px-3">
-            + Add doctor
-        </a>
+    <?php if ($flash): ?>
 
-        <a href="create.php" class="btn btn-success px-4">
-            + Add patient
-        </a>
-    </div>
+        <div class="alert alert-<?= htmlspecialchars($flash['type']) ?> py-2 px-3 small">
+            <?= htmlspecialchars($flash['message']) ?>
+        </div>
 
-</div>
+    <?php endif; ?>
 
-<?php if ($flash): ?>
+    <!-- Record summary -->
 
-    <div class="alert alert-<?= htmlspecialchars($flash['type']) ?>">
-        <?= htmlspecialchars($flash['message']) ?>
-    </div>
+    <div class="row g-3 mb-3">
 
-<?php endif; ?>
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-tile">
 
-<!-- Record summary -->
+                <span class="label">Total patient records</span>
 
-<div class="row g-3 mb-4">
+                <strong class="fs-3">
+                    <?= $patientCount ?>
+                </strong>
 
-    <div class="col-sm-6 col-lg-4">
-        <div class="summary-tile">
+                <div class="small text-muted">
+                    All registered patient records.
+                </div>
 
-            <span class="label">Total patient records</span>
-
-            <strong class="fs-3">
-                <?= $patientCount ?>
-            </strong>
-
-            <div class="small text-muted">
-                All registered patient records.
             </div>
-
         </div>
-    </div>
 
-    <div class="col-sm-6 col-lg-4">
-        <div class="summary-tile">
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-tile">
 
-            <span class="label">Valid records</span>
+                <span class="label">Valid records</span>
 
-            <strong class="fs-3 text-success">
-                <?= $validCount ?>
-            </strong>
+                <strong class="fs-3 text-success">
+                    <?= $validCount ?>
+                </strong>
 
-            <div class="small text-muted">
-                Records not marked invalid.
+                <div class="small text-muted">
+                    Records not marked invalid.
+                </div>
+
             </div>
-
         </div>
-    </div>
 
-    <div class="col-sm-6 col-lg-4">
-        <div class="summary-tile">
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-tile">
 
-            <span class="label">Invalid records</span>
+                <span class="label">Invalid records</span>
 
-            <strong class="fs-3 text-danger">
-                <?= $invalidCount ?>
-            </strong>
+                <strong class="fs-3 text-danger">
+                    <?= $invalidCount ?>
+                </strong>
 
-            <div class="small text-muted">
-                Records flagged as invalid.
+                <div class="small text-muted">
+                    Records flagged as invalid.
+                </div>
+
             </div>
-
         </div>
+
     </div>
 
-</div>
+    <!-- Search and filter -->
 
-<!-- Search and filter -->
+    <div class="card p-3 mb-3">
 
-<div class="card p-3 mb-3">
+        <form method="GET" action="dashboard.php" class="row g-2 align-items-end">
 
-    <form method="GET" action="dashboard.php" class="row g-2">
+            <div class="col-sm-8 col-md-5 col-lg-6">
 
-        <div class="col-sm-8 col-md-5">
+                <label for="patient-search"
+                       class="form-label small fw-semibold mb-1">
+                    Find a patient
+                </label>
 
-            <label for="patient-search"
-                   class="form-label small fw-semibold mb-1">
-                Find a patient
-            </label>
-
-            <input id="patient-search"
-                   type="search"
-                   name="search"
-                   class="form-control"
-                   placeholder="Name, phone number, or record number"
-                   value="<?= htmlspecialchars($search) ?>">
-
-        </div>
-
-        <div class="col-sm-4 col-md-3">
-
-            <label for="record-status"
-                   class="form-label small fw-semibold mb-1">
-                Record status
-            </label>
-
-            <select id="record-status"
-                    name="status"
-                    class="form-select">
-
-                <option value=""
-                    <?= $status === '' ? 'selected' : '' ?>>
-                    All records
-                </option>
-
-                <option value="Valid"
-                    <?= $status === 'Valid' ? 'selected' : '' ?>>
-                    Valid records
-                </option>
-
-                <option value="Invalid"
-                    <?= $status === 'Invalid' ? 'selected' : '' ?>>
-                    Invalid records
-                </option>
-
-            </select>
-
-        </div>
-
-        <div class="col-auto align-self-end">
-
-            <button type="submit"
-                    class="btn btn-primary px-4">
-                Search
-            </button>
-
-        </div>
-
-        <?php if ($search !== '' || $status !== ''): ?>
-
-            <div class="col-auto align-self-end">
-
-                <a href="dashboard.php"
-                   class="btn btn-outline-secondary">
-                    Clear filters
-                </a>
+                <input id="patient-search"
+                       type="search"
+                       name="search"
+                       class="form-control form-control-sm"
+                       placeholder="Name, phone number, or record number"
+                       value="<?= htmlspecialchars($search) ?>">
 
             </div>
 
-        <?php endif; ?>
+            <div class="col-sm-4 col-md-3 col-lg-3">
 
-    </form>
+                <label for="record-status"
+                       class="form-label small fw-semibold mb-1">
+                    Record status
+                </label>
 
-</div>
+                <select id="record-status"
+                        name="status"
+                        class="form-select form-select-sm">
 
-<!-- Patient directory -->
+                    <option value=""
+                        <?= $status === '' ? 'selected' : '' ?>>
+                        All records
+                    </option>
 
-<div class="card p-3">
+                    <option value="Valid"
+                        <?= $status === 'Valid' ? 'selected' : '' ?>>
+                        Valid records
+                    </option>
 
-    <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                    <option value="Invalid"
+                        <?= $status === 'Invalid' ? 'selected' : '' ?>>
+                        Invalid records
+                    </option>
 
-        <h2 class="h5 mb-0">Patient directory</h2>
+                </select>
 
-        <span class="small text-muted">
-            <?= count($patients) ?> shown
-        </span>
+            </div>
+
+            <div class="col-auto">
+
+                <button type="submit"
+                        class="btn btn-primary btn-sm px-4">
+                    Search
+                </button>
+
+            </div>
+
+            <?php if ($search !== '' || $status !== ''): ?>
+
+                <div class="col-auto">
+
+                    <a href="dashboard.php"
+                       class="btn btn-outline-secondary btn-sm">
+                        Clear filters
+                    </a>
+
+                </div>
+
+            <?php endif; ?>
+
+        </form>
 
     </div>
 
-    <div class="table-responsive">
+    <!-- Patient directory -->
 
-        <table class="table table-hover align-middle">
+    <div class="card p-3">
 
-            <thead>
-                <tr>
-                    <th>#</th>
-                    <th>Full Name</th>
-                    <th>DOB</th>
-                    <th>Gender</th>
-                    <th>Contact</th>
-                    <th>Blood Type</th>
-                    <th>Doctor</th>
-                    <th>Admission Date</th>
-                    <th>Status</th>
-                    <th class="text-end">Actions</th>
-                </tr>
-            </thead>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
 
-            <tbody>
+            <h2 class="h6 fw-bold mb-0">Patient directory</h2>
 
-                <?php if (count($patients) === 0): ?>
+            <span class="small text-muted">
+                <?= count($patients) ?> shown
+            </span>
 
-                    <tr>
-                        <td colspan="10"
-                            class="text-center py-5">
+        </div>
 
-                            <p class="text-muted mb-3">
-                                No patient records found.
-                            </p>
+        <div class="table-responsive">
 
-                        </td>
+            <table class="table table-hover table-sm admin-directory-table align-middle mb-0">
+
+                <thead>
+                    <tr class="small text-uppercase text-muted">
+                        <th>#</th>
+                        <th>Full Name</th>
+                        <th>DOB</th>
+                        <th>Gender</th>
+                        <th>Contact</th>
+                        <th>Blood Type</th>
+                        <th>Doctor</th>
+                        <th>Admission Date</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
                     </tr>
+                </thead>
 
-                <?php else: ?>
+                <tbody class="small">
 
-                    <?php foreach ($patients as $p): ?>
+                    <?php if (count($patients) === 0): ?>
 
-                        <tr class="<?= $p['record_status'] === 'Invalid'
-                            ? 'table-light' : '' ?>">
+                        <tr>
+                            <td colspan="10"
+                                class="text-center py-5">
 
-                            <td><?= (int)$p['id'] ?></td>
-
-                            <td>
-                                <?= htmlspecialchars($p['full_name']) ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['date_of_birth']) ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['gender']) ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['contact_number'] ?? '') ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['blood_type'] ?? '') ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['doctor_name'] ?? '') ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($p['admission_date'] ?? '') ?>
-                            </td>
-
-                            <td>
-
-                                <?php if ($p['record_status'] === 'Invalid'): ?>
-
-                                    <span class="badge bg-danger">
-                                        Invalid
-                                    </span>
-
-                                <?php else: ?>
-
-                                    <span class="badge bg-success">
-                                        Valid
-                                    </span>
-
-                                <?php endif; ?>
+                                <p class="text-muted mb-0">
+                                    No patient records found.
+                                </p>
 
                             </td>
-
-                            <td class="text-end">
-
-                                <a href="view.php?id=<?= (int)$p['id'] ?>"
-                                   class="btn btn-sm btn-outline-primary">
-                                    View record
-                                </a>
-
-                                <?php if ($p['record_status'] === 'Valid'): ?>
-
-                                    <a href="edit.php?id=<?= (int)$p['id'] ?>"
-                                       class="btn btn-sm btn-outline-secondary">
-                                        Edit
-                                    </a>
-
-                                    <a href="view.php?id=<?= (int)$p['id'] ?>#validity"
-                                       class="btn btn-sm btn-outline-danger">
-                                        Mark Invalid
-                                    </a>
-
-                                <?php endif; ?>
-
-                            </td>
-
                         </tr>
 
-                    <?php endforeach; ?>
+                    <?php else: ?>
 
-                <?php endif; ?>
+                        <?php foreach ($patients as $p): ?>
 
-            </tbody>
+                            <tr class="<?= $p['record_status'] === 'Invalid'
+                                ? 'table-light' : '' ?>">
 
-        </table>
+                                <td><?= (int)$p['id'] ?></td>
+
+                                <td class="fw-semibold text-nowrap">
+                                    <?= htmlspecialchars($p['full_name']) ?>
+                                </td>
+
+                                <td class="text-nowrap">
+                                    <?= htmlspecialchars($p['date_of_birth']) ?>
+                                </td>
+
+                                <td>
+                                    <?= htmlspecialchars($p['gender']) ?>
+                                </td>
+
+                                <td class="text-nowrap">
+                                    <?= htmlspecialchars($p['contact_number'] ?? '') ?>
+                                </td>
+
+                                <td>
+                                    <?= htmlspecialchars($p['blood_type'] ?? '') ?>
+                                </td>
+
+                                <td class="text-nowrap">
+                                    <?= htmlspecialchars($p['doctor_name'] ?? '') ?>
+                                </td>
+
+                                <td class="text-nowrap">
+                                    <?= htmlspecialchars($p['admission_date'] ?? '') ?>
+                                </td>
+
+                                <td>
+
+                                    <?php if ($p['record_status'] === 'Invalid'): ?>
+
+                                        <span class="badge bg-danger">
+                                            Invalid
+                                        </span>
+
+                                    <?php else: ?>
+
+                                        <span class="badge bg-success">
+                                            Valid
+                                        </span>
+
+                                    <?php endif; ?>
+
+                                </td>
+
+                                <td class="text-end admin-row-actions">
+
+                                    <div class="d-inline-flex flex-nowrap gap-1">
+                                        <a href="view.php?id=<?= (int)$p['id'] ?>"
+                                           class="btn btn-sm btn-outline-primary py-0 px-2">
+                                            View record
+                                        </a>
+
+                                        <?php if ($p['record_status'] === 'Valid'): ?>
+
+                                            <a href="edit.php?id=<?= (int)$p['id'] ?>"
+                                               class="btn btn-sm btn-outline-secondary py-0 px-2">
+                                                Edit
+                                            </a>
+
+                                            <a href="view.php?id=<?= (int)$p['id'] ?>#validity"
+                                               class="btn btn-sm btn-outline-danger py-0 px-2">
+                                                Mark Invalid
+                                            </a>
+
+                                        <?php endif; ?>
+                                    </div>
+
+                                </td>
+
+                            </tr>
+
+                        <?php endforeach; ?>
+
+                    <?php endif; ?>
+
+                </tbody>
+
+            </table>
+
+        </div>
 
     </div>
 
