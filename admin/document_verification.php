@@ -1110,7 +1110,8 @@ include __DIR__ . '/includes/header.php';
 
                 </h2>
 
-                <form method="POST">
+                <p><a class="btn btn-outline-success" href="../document_create.php">Upload or write a private medical document</a></p>
+            <form method="POST">
 
                     <input type="hidden"
                            name="csrf_token"
@@ -1178,7 +1179,7 @@ include __DIR__ . '/includes/header.php';
 
                         <small class="text-muted">
 
-                            The file is hashed locally
+                            For fingerprint registration only. The file is hashed locally
                             in your browser.
 
                         </small>

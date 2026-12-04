@@ -208,6 +208,7 @@ if ($hasAppointmentsTable) {
                     Dr. <strong><?= $displayName ?></strong>
                 </span>
                 <a href="patients.php" class="btn btn-outline-light btn-sm">Patient Records</a>
+                <a href="../documents.php" class="btn btn-outline-light btn-sm me-2">Medical documents</a>
                 <a href="../profile.php" class="btn btn-outline-light btn-sm">Account Settings</a>
                 <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
             </div>

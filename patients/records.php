@@ -49,6 +49,7 @@ $displayName = ucwords(strtolower(htmlspecialchars($accountInfo['username'] ?? (
             <div>
                 <a href="index.php" class="btn btn-sm btn-outline-secondary mb-2">&larr; Back to Portal Home</a>
                 <h1 class="h3 text-success mb-1">My Medical Records</h1>
+                <a href="../documents.php">View medical documents</a>
                 <p class="text-muted mb-0">Verified patient profile and clinical summary on file.</p>
             </div>
             <?php if ($clinicalRecord): ?>

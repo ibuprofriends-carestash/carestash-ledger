@@ -9,3 +9,4 @@
 	}
 	echo "Welcome ".$_SESSION["USERNAME"]."!";
 ?>
+<a href="../documents.php">Medical documents shared with me</a>

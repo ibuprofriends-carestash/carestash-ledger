@@ -6,7 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 const app = express();
 
 const HOST = "127.0.0.1";
-const PORT = 3001;
+const PORT = Number(process.env.CARESTASH_BLOCKCHAIN_PORT || 3001);
 
 const RPC_URL = "http://127.0.0.1:8545";
 
@@ -28,6 +28,7 @@ app.use(express.json({ limit: "8kb" }));
 // ========================================
 
 const ABI = [
+    "event DocumentRegistered(bytes32 indexed documentHash, address indexed registeredBy, uint256 registeredAt, uint256 expiresAt)",
 
     "function owner() view returns (address)",
 
@@ -280,6 +281,7 @@ app.post("/register", async (req, res) => {
             success: true,
 
             message: "Document registered on blockchain.",
+            chainId: (await provider.getNetwork()).chainId.toString(),
 
             documentHash,
 
@@ -338,10 +340,23 @@ app.post("/verify", async (req, res) => {
             documentHash
         );
 
+        let registration = {};
+        if (result.exists && req.body.includeRegistration === true) {
+            // Recover the original receipt after a retry or for another copy of the same file.
+            const [event] = await registry.queryFilter(registry.filters.DocumentRegistered(documentHash));
+            if (!event) throw new Error("Registration receipt unavailable.");
+            registration = {
+                transactionHash: event.transactionHash,
+                blockNumber: event.blockNumber,
+                chainId: (await provider.getNetwork()).chainId.toString()
+            };
+        }
+
         res.json({
 
             success: true,
 
+            ...registration,
             exists: result.exists,
 
             documentHash,

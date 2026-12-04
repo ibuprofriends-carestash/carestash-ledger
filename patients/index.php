@@ -37,6 +37,7 @@ $displayName = ucwords(strtolower(htmlspecialchars($accountInfo['username'] ?? (
                 <span class="text-white me-3 small">
                     Logged in as: <strong><?= $displayName ?></strong>
                 </span>
+                <a href="../documents.php" class="btn btn-outline-light btn-sm me-2">Medical documents</a>
                 <a href="../profile.php" class="btn btn-outline-light btn-sm me-2">Account Settings</a>
                 <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
             </div>
