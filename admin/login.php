@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <button type="submit" class="btn btn-primary w-100 py-2">Sign in</button>
         </form>
         <div class="text-center mt-4">
-            <a href="../login.php" class="text-decoration-none">Back to patient sign in</a>
+            <a href="../login.php" class="text-decoration-none">Back to user sign in</a>
         </div>
     </main>
 </body>
