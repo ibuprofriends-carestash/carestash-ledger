@@ -17,6 +17,7 @@
         <div class="d-flex align-items-center gap-2 admin-navbar-actions">
             <a href="dashboard.php" class="btn btn-outline-light btn-sm">Patients</a>
             <a href="calendar.php" class="btn btn-outline-light btn-sm">Calendar</a>
+            <a href="document_verification.php" class="btn btn-outline-light btn-sm">Document status</a>
             <a href="users.php" class="btn btn-outline-light btn-sm">Users</a>
             <span class="text-white small me-1">Signed in as <?= htmlspecialchars($_SESSION['admin_username']) ?></span>
             <a href="logout.php" class="btn btn-light btn-sm">Sign out</a>

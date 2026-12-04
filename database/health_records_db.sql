@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS patients (
     doctor_name VARCHAR(100),
     admission_date DATE,
     notes TEXT,
+    record_status ENUM('Valid','Invalid') NOT NULL DEFAULT 'Valid',
+    invalidation_reason VARCHAR(255) NULL,
+    invalidated_at TIMESTAMP NULL,
+    invalidated_by VARCHAR(50) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -150,7 +154,42 @@ CREATE TABLE IF NOT EXISTS activity_logs (
     performed_by VARCHAR(50) NOT NULL,
     action VARCHAR(50) NOT NULL,
     description VARCHAR(255),
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_activity_patient (patient_id, created_at)
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Registered document hashes and their lifecycle status
+CREATE TABLE IF NOT EXISTS blockchain_documents (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    patient_id INT NULL,
+    document_name VARCHAR(150) NOT NULL,
+    document_hash CHAR(64) NOT NULL UNIQUE,
+    chain_hash CHAR(64) NOT NULL,
+    registered_by VARCHAR(100) NOT NULL,
+    registered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NULL,
+    status ENUM('Valid','Revoked','Expired') NOT NULL DEFAULT 'Valid',
+    revoked_at DATETIME NULL,
+    revoked_by VARCHAR(100) NULL,
+    revoke_reason VARCHAR(255) NULL,
+    INDEX idx_blockchain_documents_patient (patient_id),
+    INDEX idx_blockchain_documents_status (status),
+    CONSTRAINT fk_blockchain_documents_patient FOREIGN KEY (patient_id)
+        REFERENCES patients(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_id INT NULL,
+    actor_name VARCHAR(100) NOT NULL,
+    actor_role VARCHAR(30) NOT NULL DEFAULT 'System',
+    action VARCHAR(80) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id INT NULL,
+    details TEXT NULL,
+    occurred_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_logs_actor (actor_id),
+    INDEX idx_audit_logs_action (action),
+    INDEX idx_audit_logs_entity (entity_type),
+    INDEX idx_audit_logs_occurred (occurred_at)
 );
 
