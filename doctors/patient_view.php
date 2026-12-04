@@ -53,6 +53,244 @@ if (!$patient) {
     exit();
 }
 
+$exportType = trim((string)($_GET['export'] ?? ''));
+
+// Export Option 1: Download Single Patient CSV (.csv)
+if ($exportType === 'csv') {
+    $safeSlug = preg_replace('/[^a-zA-Z0-9_-]+/', '_', (string)($patient['full_name'] ?? 'patient'));
+    $safeSlug = trim((string)$safeSlug, '_') ?: 'patient';
+    $filename = 'patient_' . (int)$patient['id'] . '_' . $safeSlug . '_' . date('Y-m-d') . '.csv';
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+
+    $sanitizeCell = static function ($val): string {
+        $str = (string)$val;
+        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $str;
+        }
+        return $str;
+    };
+
+    fputcsv($out, ['PATIENT RECORD SUMMARY']);
+    fputcsv($out, [
+        'Record ID',
+        'Full Name',
+        'Date of Birth',
+        'Gender',
+        'Blood Type',
+        'Known Allergies',
+        'Contact Number',
+        'Address',
+        'Visit / Admission Date',
+        'Current Diagnosis',
+        'Active Medications',
+        'Doctor Name',
+        'Record Status',
+        'Last Activity',
+        'Clinical Notes',
+    ]);
+    fputcsv($out, array_map($sanitizeCell, [
+        (int)$patient['id'],
+        $patient['full_name'] ?? '',
+        $patient['date_of_birth'] ?? '',
+        $patient['gender'] ?? '',
+        $patient['blood_type'] ?? '',
+        $patient['allergies'] ?? '',
+        $patient['contact_number'] ?? '',
+        $patient['address'] ?? '',
+        $patient['admission_date'] ?? '',
+        $patient['diagnosis'] ?? '',
+        $patient['medications'] ?? '',
+        $patient['doctor_name'] ?? '',
+        $patient['record_status'] ?? 'Valid',
+        $patient['updated_at'] ?? ($patient['created_at'] ?? ''),
+        $patient['notes'] ?? '',
+    ]));
+
+    if ($hasVisitsTable) {
+        fputcsv($out, []);
+        fputcsv($out, ['LOGGED VISITS']);
+        fputcsv($out, [
+            'Visit ID',
+            'Visit Date',
+            'Chief Complaint',
+            'Diagnosis',
+            'Medications Prescribed',
+            'Clinical Notes',
+            'Doctor Name',
+            'Logged At',
+        ]);
+
+        $visitExportStmt = $pdo->prepare("
+            SELECT id, visit_date, chief_complaint, diagnosis, medications_prescribed, clinical_notes, doctor_name, created_at
+            FROM patient_visits
+            WHERE patient_id = ?
+            ORDER BY visit_date DESC, id DESC
+        ");
+        $visitExportStmt->execute([$patientId]);
+
+        foreach ($visitExportStmt->fetchAll(PDO::FETCH_ASSOC) as $v) {
+            fputcsv($out, array_map($sanitizeCell, [
+                (int)$v['id'],
+                $v['visit_date'] ?? '',
+                $v['chief_complaint'] ?? '',
+                $v['diagnosis'] ?? '',
+                $v['medications_prescribed'] ?? '',
+                $v['clinical_notes'] ?? '',
+                $v['doctor_name'] ?? '',
+                $v['created_at'] ?? '',
+            ]));
+        }
+    }
+
+    fclose($out);
+    exit();
+}
+
+// Export Option 2: Download Single Patient Table File (.html)
+if ($exportType === 'report' || $exportType === 'html_table') {
+    $visitRows = [];
+    if ($hasVisitsTable) {
+        $vExp = $pdo->prepare("
+            SELECT id, visit_date, chief_complaint, diagnosis, medications_prescribed, clinical_notes, doctor_name, created_at
+            FROM patient_visits
+            WHERE patient_id = ?
+            ORDER BY visit_date DESC, id DESC
+        ");
+        $vExp->execute([$patientId]);
+        $visitRows = $vExp->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    $safeSlug = preg_replace('/[^a-zA-Z0-9_-]+/', '_', (string)($patient['full_name'] ?? 'patient'));
+    $safeSlug = trim((string)$safeSlug, '_') ?: 'patient';
+    $filename = 'patient_' . (int)$patient['id'] . '_' . $safeSlug . '_table_' . date('Y-m-d') . '.html';
+
+    header('Content-Type: text/html; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Patient Chart Table - <?= htmlspecialchars((string)$patient['full_name']) ?></title>
+        <style>
+            body { font-family: Arial, sans-serif; font-size: 12px; color: #1f2937; margin: 24px; }
+            .report-header { border-bottom: 2px solid #198754; padding-bottom: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
+            h1 { color: #198754; font-size: 18px; margin: 0 0 4px 0; }
+            h2 { color: #198754; font-size: 13px; text-transform: uppercase; margin: 18px 0 8px 0; }
+            .meta { color: #4b5563; font-size: 11px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+            th { background-color: #f1f5f9; font-size: 11px; text-transform: uppercase; color: #334155; }
+            .summary-table th { width: 18%; }
+            .summary-table td { width: 32%; }
+        </style>
+    </head>
+    <body>
+        <div class="report-header">
+            <div>
+                <h1>CareStash Health — Patient Clinical Record</h1>
+                <div class="meta">Patient: <strong><?= htmlspecialchars((string)$patient['full_name']) ?></strong> (Record #<?= (int)$patient['id'] ?>)</div>
+            </div>
+            <div class="meta" style="text-align: right;">
+                <div>Generated by: <strong>Dr. <?= $displayName ?></strong></div>
+                <div>Date: <?= htmlspecialchars(date('Y-m-d H:i:s')) ?></div>
+            </div>
+        </div>
+
+        <h2>Patient Information &amp; Clinical Summary</h2>
+        <table class="summary-table">
+            <tbody>
+                <tr>
+                    <th>Full Name</th>
+                    <td><?= htmlspecialchars((string)$patient['full_name']) ?></td>
+                    <th>Record Status</th>
+                    <td><?= htmlspecialchars((string)($patient['record_status'] ?? 'Valid')) ?></td>
+                </tr>
+                <tr>
+                    <th>Date of Birth</th>
+                    <td><?= htmlspecialchars((string)($patient['date_of_birth'] ?? 'N/A')) ?></td>
+                    <th>Gender / Blood Type</th>
+                    <td><?= htmlspecialchars((string)($patient['gender'] ?? 'N/A')) ?> / <?= htmlspecialchars((string)($patient['blood_type'] ?: 'Unknown')) ?></td>
+                </tr>
+                <tr>
+                    <th>Contact Number</th>
+                    <td><?= htmlspecialchars((string)($patient['contact_number'] ?: 'Not provided')) ?></td>
+                    <th>Latest Visit Date</th>
+                    <td><?= htmlspecialchars((string)($patient['admission_date'] ?: 'Not set')) ?></td>
+                </tr>
+                <tr>
+                    <th>Address</th>
+                    <td colspan="3"><?= htmlspecialchars((string)($patient['address'] ?: 'Not provided')) ?></td>
+                </tr>
+                <tr>
+                    <th>Known Allergies</th>
+                    <td colspan="3"><?= htmlspecialchars((string)($patient['allergies'] ?: 'None')) ?></td>
+                </tr>
+                <tr>
+                    <th>Current Diagnosis</th>
+                    <td colspan="3"><?= nl2br(htmlspecialchars((string)($patient['diagnosis'] ?: 'None recorded'))) ?></td>
+                </tr>
+                <tr>
+                    <th>Active Medications</th>
+                    <td colspan="3"><?= nl2br(htmlspecialchars((string)($patient['medications'] ?: 'None recorded'))) ?></td>
+                </tr>
+                <tr>
+                    <th>Clinical Notes</th>
+                    <td colspan="3"><?= nl2br(htmlspecialchars((string)($patient['notes'] ?: 'None recorded'))) ?></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>Visit History</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Visit #</th>
+                    <th>Visit Date</th>
+                    <th>Chief Complaint</th>
+                    <th>Diagnosis</th>
+                    <th>Medications Prescribed</th>
+                    <th>Clinical Notes</th>
+                    <th>Physician</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($visitRows)): ?>
+                    <tr>
+                        <td colspan="7" style="text-align: center; padding: 14px; color: #64748b;">
+                            No separate visit entries logged yet.
+                        </td>
+                    </tr>
+                <?php else: ?>
+                    <?php foreach ($visitRows as $v): ?>
+                        <tr>
+                            <td>#<?= (int)$v['id'] ?></td>
+                            <td><?= htmlspecialchars((string)($v['visit_date'] ?? '')) ?></td>
+                            <td><?= nl2br(htmlspecialchars((string)($v['chief_complaint'] ?? ''))) ?></td>
+                            <td><?= htmlspecialchars((string)($v['diagnosis'] ?? '')) ?></td>
+                            <td><?= nl2br(htmlspecialchars((string)($v['medications_prescribed'] ?: 'None'))) ?></td>
+                            <td><?= nl2br(htmlspecialchars((string)($v['clinical_notes'] ?: 'None'))) ?></td>
+                            <td><?= htmlspecialchars((string)($v['doctor_name'] ?? '')) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </body>
+    </html>
+    <?php
+    exit();
+}
+
 function extractComplaintFromNotes(string $notes): string
 {
     if (preg_match('/Chief Complaint:\s*(.*?)(?:\n\s*\n|Clinical Notes:|$)/is', $notes, $m)) {
@@ -89,6 +327,29 @@ function normalizeMedicationLines(string $raw): array
     return $lines;
 }
 
+function parsePrescriptionRow(string $rawLine, string $fallbackLabel = ''): array
+{
+    $line = trim($rawLine);
+    $label = trim($fallbackLabel);
+
+    if (preg_match('/^\[([^\]]+)\]\s*(.+)$/', $line, $m)) {
+        $label = trim($m[1]);
+        $line = trim($m[2]);
+    }
+
+    $parts = preg_split('/\s*(?:—|–|\s-\s)\s*/u', $line) ?: [$line];
+    $parts = array_values(array_map('trim', $parts));
+
+    return [
+        'label'      => $label !== '' ? $label : 'General',
+        'medication' => $parts[0] ?? '',
+        'dosage'     => $parts[1] ?? '—',
+        'intervals'  => $parts[2] ?? '—',
+        'duration'   => $parts[3] ?? '—',
+        'raw'        => trim($rawLine),
+    ];
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = $_POST['csrf_token'] ?? '';
     $action = $_POST['action'] ?? '';
@@ -99,7 +360,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
-    // 1. Log a New Visit (redirects back to patient_view.php with the new visit recorded)
     if ($action === 'log_visit') {
         if (($patient['record_status'] ?? 'Valid') !== 'Valid') {
             $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Cannot log a new visit on an Invalid record.'];
@@ -201,7 +461,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
-    // 2. Save Prescription Profile (stays on patient_view.php showing updated medications & previous prescriptions)
     if ($action === 'save_prescription') {
         if (($patient['record_status'] ?? 'Valid') !== 'Valid') {
             $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Cannot update prescriptions for an Invalid record.'];
@@ -264,7 +523,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit();
     }
 
-    // 3. Mark Record Invalid
     if ($action === 'mark_invalid') {
         $reason = trim((string)($_POST['invalid_reason'] ?? ''));
         $noteAppend = $reason !== ''
@@ -280,7 +538,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Build Previous / Removed Prescriptions history
 $previousPrescriptions = [];
 if ($hasHistoryTable) {
     $phStmt = $pdo->prepare("
@@ -323,7 +580,6 @@ foreach (preg_split('/\r\n|\r|\n/', (string)($patient['notes'] ?? '')) ?: [] as 
     }
 }
 
-// Build Visit History entries
 $historyEntries = [];
 
 if ($hasVisitsTable) {
@@ -366,6 +622,8 @@ $isInvalid = (($patient['record_status'] ?? 'Valid') === 'Invalid');
 $rawAllergies = trim((string)($patient['allergies'] ?? ''));
 $hasRealAllergies = ($rawAllergies !== '' && strcasecmp($rawAllergies, 'None') !== 0 && strcasecmp($rawAllergies, 'N/A') !== 0);
 $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? ''));
+$fallbackLabel = trim((string)($patient['diagnosis'] ?? ''));
+$parsedActiveMeds = array_map(static fn(string $l) => parsePrescriptionRow($l, $fallbackLabel), $activeMedLines);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -424,6 +682,24 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
             </div>
 
             <div class="d-flex gap-2 flex-wrap">
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                        Export Patient Record
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end small">
+                        <li>
+                            <a class="dropdown-item" href="patient_view.php?id=<?= (int)$patient['id'] ?>&amp;export=csv">
+                                Save CSV File (.csv)
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="patient_view.php?id=<?= (int)$patient['id'] ?>&amp;export=report">
+                                Save Table File (.html)
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
                 <?php if (!$isInvalid): ?>
                     <button type="button" class="btn btn-sm btn-success" data-bs-toggle="collapse" data-bs-target="#newVisitPanel">
                         + Log New Visit
@@ -451,7 +727,6 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
             </div>
         <?php endif; ?>
 
-        <!-- Collapsible Log New Visit Panel -->
         <?php if (!$isInvalid): ?>
             <div class="collapse mb-4" id="newVisitPanel">
                 <div class="card shadow-sm border-success">
@@ -507,7 +782,6 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
         <?php endif; ?>
 
         <div class="row g-4 mb-4">
-            <!-- Left: Patient Demographics, Allergies, Diagnosis & Clinical Notes -->
             <div class="col-lg-5">
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-body p-4">
@@ -552,7 +826,6 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                 </div>
             </div>
 
-            <!-- Right: Expandable Record & Visit History Dropdowns -->
             <div class="col-lg-7">
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-body p-4">
@@ -568,7 +841,7 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                                         <div class="d-flex align-items-center gap-2">
                                             <span class="chev small text-muted">&#9654;</span>
                                             <span class="fw-semibold"><?= htmlspecialchars($entry['label']) ?></span>
-                                            <span class="text-muted small">· <?= htmlspecialchars($entry['date']) ?></span>
+                                            <span class="text-muted small">&middot; <?= htmlspecialchars($entry['date']) ?></span>
                                             <span class="badge bg-light text-dark border"><?= htmlspecialchars($entry['diagnosis']) ?></span>
                                         </div>
                                         <div class="d-flex align-items-center gap-2 small">
@@ -601,7 +874,7 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
             </div>
         </div>
 
-        <!-- Prescriptions Management Section -->
+        <!-- Prescriptions Management Section (Structured Table) -->
         <div class="card shadow-sm border-0">
             <div class="card-body p-4">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
@@ -609,20 +882,46 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                         <h2 class="h5 text-success mb-0">Prescriptions</h2>
                         <p class="text-muted small mb-0">Tick Remove to move a medication to Previous Prescriptions in real time; click Put Back anytime before saving.</p>
                     </div>
-                    <span class="badge bg-light text-dark border" id="activeMedCountBadge"><?= count($activeMedLines) ?> active item(s)</span>
+                    <span class="badge bg-light text-dark border" id="activeMedCountBadge"><?= count($parsedActiveMeds) ?> active item(s)</span>
                 </div>
 
                 <?php if ($isInvalid): ?>
-                    <ul class="list-group mb-4">
-                        <?php foreach ($activeMedLines as $i => $line): ?>
-                            <li class="list-group-item">
-                                <strong><?= $i + 1 ?>.</strong> <?= htmlspecialchars($line) ?>
-                            </li>
-                        <?php endforeach; ?>
-                        <?php if (empty($activeMedLines)): ?>
-                            <li class="list-group-item text-muted small">No active prescriptions recorded.</li>
-                        <?php endif; ?>
-                    </ul>
+                    <div class="table-responsive mb-4">
+                        <table class="table table-hover align-middle small mb-0">
+                            <thead class="table-light text-uppercase text-muted">
+                                <tr>
+                                    <th>#</th>
+                                    <th>Label / Diagnosis</th>
+                                    <th>Medication</th>
+                                    <th>Dosage</th>
+                                    <th>Intervals</th>
+                                    <th>Duration</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($parsedActiveMeds)): ?>
+                                    <tr>
+                                        <td colspan="6" class="text-muted text-center py-3">No active prescriptions recorded.</td>
+                                    </tr>
+                                <?php else: ?>
+                                    <?php foreach ($parsedActiveMeds as $i => $rx): ?>
+                                        <tr>
+                                            <td class="text-muted"><?= $i + 1 ?></td>
+                                            <td>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                                    <?= htmlspecialchars($rx['label']) ?>
+                                                </span>
+                                            </td>
+                                            <td class="fw-semibold"><?= htmlspecialchars($rx['medication']) ?></td>
+                                            <td><?= htmlspecialchars($rx['dosage']) ?></td>
+                                            <td><?= htmlspecialchars($rx['intervals']) ?></td>
+                                            <td><?= htmlspecialchars($rx['duration']) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 <?php else: ?>
                     <form method="POST" action="patient_view.php?id=<?= (int)$patient['id'] ?>" id="rxForm">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
@@ -630,30 +929,53 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                         <textarea name="medications" id="medications" class="d-none"><?= htmlspecialchars(implode("\n", $activeMedLines)) ?></textarea>
                         <textarea name="staged_removals" id="staged_removals" class="d-none"></textarea>
 
-                        <div class="mb-4">
-                            <ul class="list-group" id="activeMedList">
-                                <?php foreach ($activeMedLines as $i => $line): ?>
-                                    <li class="list-group-item d-flex justify-content-between align-items-center gap-3 med-row"
-                                        data-med-text="<?= htmlspecialchars($line, ENT_QUOTES) ?>">
-                                        <span class="med-text">
-                                            <strong class="med-num"><?= $i + 1 ?>.</strong> <span class="med-label"><?= htmlspecialchars($line) ?></span>
-                                        </span>
-                                        <div class="form-check mb-0">
-                                            <input class="form-check-input remove-med-cb"
-                                                   type="checkbox"
-                                                   id="rm_med_<?= $i ?>">
-                                            <label class="form-check-label small text-danger fw-semibold" for="rm_med_<?= $i ?>">
-                                                Remove
-                                            </label>
-                                        </div>
-                                    </li>
-                                <?php endforeach; ?>
-                                <?php if (empty($activeMedLines)): ?>
-                                    <li class="list-group-item text-muted small" id="emptyMedPlaceholder">
-                                        No active prescriptions recorded for this patient yet.
-                                    </li>
-                                <?php endif; ?>
-                            </ul>
+                        <div class="table-responsive mb-4">
+                            <table class="table table-hover align-middle small mb-0">
+                                <thead class="table-light text-uppercase text-muted">
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Label / Diagnosis</th>
+                                        <th>Medication</th>
+                                        <th>Dosage</th>
+                                        <th>Intervals</th>
+                                        <th>Duration</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="activeMedList">
+                                    <?php foreach ($parsedActiveMeds as $i => $rx): ?>
+                                        <tr class="med-row" data-med-text="<?= htmlspecialchars($rx['raw'], ENT_QUOTES) ?>">
+                                            <td class="text-muted med-num"><?= $i + 1 ?></td>
+                                            <td>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                                    <?= htmlspecialchars($rx['label']) ?>
+                                                </span>
+                                            </td>
+                                            <td class="fw-semibold"><?= htmlspecialchars($rx['medication']) ?></td>
+                                            <td><?= htmlspecialchars($rx['dosage']) ?></td>
+                                            <td><?= htmlspecialchars($rx['intervals']) ?></td>
+                                            <td><?= htmlspecialchars($rx['duration']) ?></td>
+                                            <td class="text-end">
+                                                <div class="form-check form-check-inline mb-0">
+                                                    <input class="form-check-input remove-med-cb"
+                                                           type="checkbox"
+                                                           id="rm_med_<?= $i ?>">
+                                                    <label class="form-check-label small text-danger fw-semibold" for="rm_med_<?= $i ?>">
+                                                        Remove
+                                                    </label>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    <?php if (empty($parsedActiveMeds)): ?>
+                                        <tr id="emptyMedPlaceholder">
+                                            <td colspan="7" class="text-muted text-center py-3">
+                                                No active prescriptions recorded for this patient yet.
+                                            </td>
+                                        </tr>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
                         </div>
 
                         <div class="row g-3 mb-3">
@@ -689,9 +1011,9 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                                     </datalist>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label small mb-1" for="qf_schedule">Schedule / Timing</label>
+                                    <label class="form-label small mb-1" for="qf_schedule">Intervals / Schedule</label>
                                     <select id="qf_schedule" class="form-select form-select-sm">
-                                        <option value="">Select schedule...</option>
+                                        <option value="">Select interval...</option>
                                         <option value="Once daily in the morning">Once daily in the morning</option>
                                         <option value="Once daily after breakfast">Once daily after breakfast</option>
                                         <option value="Twice daily (every 12 hours)">Twice daily (every 12 hours)</option>
@@ -744,7 +1066,7 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                                 </div>
                                 <div class="text-muted">
                                     Removed by <strong><?= htmlspecialchars($prev['removed_by']) ?></strong>
-                                    <?= !empty($prev['removed_at']) ? ' · ' . htmlspecialchars($prev['removed_at']) : '' ?>
+                                    <?= !empty($prev['removed_at']) ? ' &middot; ' . htmlspecialchars($prev['removed_at']) : '' ?>
                                 </div>
                             </li>
                         <?php endforeach; ?>
@@ -777,13 +1099,31 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
 
             if (!activeTextarea || !stagedTextarea || !listEl || !stagedListEl) return;
 
-            let uniqueSeq = <?= count($activeMedLines) ?> + 10;
+            let uniqueSeq = <?= count($parsedActiveMeds) ?> + 10;
+
+            function parseRxLine(rawLine) {
+                let line = (rawLine || '').trim();
+                let label = (dxInput && dxInput.value.trim()) ? dxInput.value.trim() : 'General';
+                const bracketMatch = line.match(/^\[([^\]]+)\]\s*(.+)$/);
+                if (bracketMatch) {
+                    label = bracketMatch[1].trim();
+                    line = bracketMatch[2].trim();
+                }
+                const parts = line.split(/\s*(?:—|–|\s-\s)\s*/).map(function (p) { return p.trim(); });
+                return {
+                    label: label || 'General',
+                    medication: parts[0] || '',
+                    dosage: parts[1] || '—',
+                    intervals: parts[2] || '—',
+                    duration: parts[3] || '—'
+                };
+            }
 
             function syncState() {
                 const rows = Array.from(listEl.querySelectorAll('.med-row'));
                 const activeTexts = rows.map(function (r, idx) {
                     const numEl = r.querySelector('.med-num');
-                    if (numEl) numEl.textContent = (idx + 1) + '.';
+                    if (numEl) numEl.textContent = String(idx + 1);
                     return r.dataset.medText || '';
                 }).filter(Boolean);
 
@@ -794,11 +1134,14 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                 }
 
                 if (rows.length === 0 && !document.getElementById('emptyMedPlaceholder')) {
-                    const ph = document.createElement('li');
-                    ph.className = 'list-group-item text-muted small';
-                    ph.id = 'emptyMedPlaceholder';
-                    ph.textContent = 'No active prescriptions recorded for this patient yet.';
-                    listEl.appendChild(ph);
+                    const tr = document.createElement('tr');
+                    tr.id = 'emptyMedPlaceholder';
+                    const td = document.createElement('td');
+                    td.colSpan = 7;
+                    td.className = 'text-muted text-center py-3';
+                    td.textContent = 'No active prescriptions recorded for this patient yet.';
+                    tr.appendChild(td);
+                    listEl.appendChild(tr);
                 }
 
                 const stagedItems = Array.from(stagedListEl.querySelectorAll('.staged-removal-item'))
@@ -811,27 +1154,41 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                 const emptyPh = document.getElementById('emptyMedPlaceholder');
                 if (emptyPh) emptyPh.remove();
 
+                const parsed = parseRxLine(lineText);
                 const idNum = uniqueSeq++;
-                const li = document.createElement('li');
-                li.className = 'list-group-item d-flex justify-content-between align-items-center gap-3 med-row';
-                li.dataset.medText = lineText;
 
-                const span = document.createElement('span');
-                span.className = 'med-text';
+                const tr = document.createElement('tr');
+                tr.className = 'med-row';
+                tr.dataset.medText = lineText;
 
-                const numStrong = document.createElement('strong');
-                numStrong.className = 'med-num';
-                numStrong.textContent = '1.';
+                const tdNum = document.createElement('td');
+                tdNum.className = 'text-muted med-num';
+                tdNum.textContent = '1';
 
-                const labelSpan = document.createElement('span');
-                labelSpan.className = 'med-label';
-                labelSpan.textContent = ' ' + lineText;
+                const tdLabel = document.createElement('td');
+                const badge = document.createElement('span');
+                badge.className = 'badge bg-success-subtle text-success border border-success-subtle';
+                badge.textContent = parsed.label;
+                tdLabel.appendChild(badge);
 
-                span.appendChild(numStrong);
-                span.appendChild(labelSpan);
+                const tdMed = document.createElement('td');
+                tdMed.className = 'fw-semibold';
+                tdMed.textContent = parsed.medication;
+
+                const tdDose = document.createElement('td');
+                tdDose.textContent = parsed.dosage;
+
+                const tdIntervals = document.createElement('td');
+                tdIntervals.textContent = parsed.intervals;
+
+                const tdDuration = document.createElement('td');
+                tdDuration.textContent = parsed.duration;
+
+                const tdAction = document.createElement('td');
+                tdAction.className = 'text-end';
 
                 const checkWrap = document.createElement('div');
-                checkWrap.className = 'form-check mb-0';
+                checkWrap.className = 'form-check form-check-inline mb-0';
 
                 const cb = document.createElement('input');
                 cb.className = 'form-check-input remove-med-cb';
@@ -845,10 +1202,17 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
 
                 checkWrap.appendChild(cb);
                 checkWrap.appendChild(lbl);
-                li.appendChild(span);
-                li.appendChild(checkWrap);
-                listEl.appendChild(li);
+                tdAction.appendChild(checkWrap);
 
+                tr.appendChild(tdNum);
+                tr.appendChild(tdLabel);
+                tr.appendChild(tdMed);
+                tr.appendChild(tdDose);
+                tr.appendChild(tdIntervals);
+                tr.appendChild(tdDuration);
+                tr.appendChild(tdAction);
+
+                listEl.appendChild(tr);
                 syncState();
             }
 
@@ -919,10 +1283,12 @@ $activeMedLines = normalizeMedicationLines((string)($patient['medications'] ?? '
                         return;
                     }
 
-                    const parts = [med];
-                    if (dose) parts.push(dose);
-                    if (sched) parts.push(sched);
-                    if (dur) parts.push(dur);
+                    const parts = [
+                        med,
+                        dose || '—',
+                        sched || '—',
+                        dur || '—'
+                    ];
 
                     let line = parts.join(' — ');
                     if (dx) {
