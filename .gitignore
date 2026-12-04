@@ -1,0 +1,38 @@
+# Blockchain dependencies
+blockchain/node_modules/
+
+# Hardhat generated files
+blockchain/artifacts/
+blockchain/cache/
+blockchain/types/
+blockchain/coverage/
+blockchain/ignition/deployments/chain-31337/
+
+# Private configuration
+.env
+.env.*
+!.env.example
+blockchain-token.txt
+carestash-private/
+
+# Temporary test files
+test_certificate.txt
+
+# Logs
+*.log
+
+# Hardhat AI-generated configuration
+blockchain/.agents/
+blockchain/.claude/
+blockchain/AGENTS.md
+blockchain/CLAUDE.md
+
+# Hardhat sample files
+blockchain/contracts/Counter.sol
+blockchain/contracts/Counter.t.sol
+blockchain/ignition/modules/Counter.ts
+blockchain/scripts/send-op-tx.ts
+blockchain/test/Counter.ts
+
+# Temporary test documents
+test file.txt

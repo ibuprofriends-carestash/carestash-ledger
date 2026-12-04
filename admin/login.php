@@ -1,71 +1,301 @@
+
 <?php
 require_once __DIR__ . '/../includes/session.php';
 require_once __DIR__ . '/../config/database.php';
 
-// If already logged in, go straight to dashboard
+// Redirect if administrator is already signed in.
+
 if (isset($_SESSION['admin_id'])) {
     header('Location: dashboard.php');
     exit;
 }
 
 $error = '';
+$username = '';
+
+// Process administrator login.
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
     if ($username === '' || $password === '') {
+
         $error = 'Please enter both username and password.';
+
     } else {
-        $stmt = $pdo->prepare("SELECT id, username, password FROM admins WHERE username = ?");
+
+        $stmt = $pdo->prepare("
+            SELECT id, username, password
+            FROM admins
+            WHERE username = ?
+        ");
+
         $stmt->execute([$username]);
         $admin = $stmt->fetch();
 
-        if ($admin && password_verify($password, $admin['password'])) {
+        if (
+            $admin &&
+            password_verify(
+                $password,
+                $admin['password']
+            )
+        ) {
+
+            // Prevent session fixation.
+            session_regenerate_id(true);
+
             $_SESSION['admin_id'] = $admin['id'];
-            $_SESSION['admin_username'] = $admin['username'];
+
+            $_SESSION['admin_username'] =
+                $admin['username'];
+
             header('Location: dashboard.php');
             exit;
+
         } else {
+
             $error = 'Invalid username or password.';
+
         }
     }
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
+
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Login - Health Records</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets/css/medical.css" rel="stylesheet">
-    <script src="../assets/js/medical-theme.js" defer></script>
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Administrator Login | CareStash Health</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="../assets/css/medical.css"
+          rel="stylesheet">
+
+    <link href="../assets/css/auth.css"
+          rel="stylesheet">
+
+    <script src="../assets/js/medical-theme.js"
+            defer></script>
+
 </head>
-<body class="medical-login-page">
-    <main class="medical-login-card">
-        <div class="text-center">
-            <p class="text-success fw-semibold text-uppercase small mb-1">CareStash Health</p>
-            <h1 class="h3 mb-2">Administrator sign in</h1>
-            <p class="text-muted mb-4">Manage patient records and clinic visits.</p>
-        </div>
-        <?php if ($error): ?>
-            <div class="alert alert-danger py-2"><?= htmlspecialchars($error) ?></div>
-        <?php endif; ?>
-        <form method="POST" action="login.php">
-            <div class="mb-3">
-                <label class="form-label" for="username">Username</label>
-                <input id="username" type="text" name="username" class="form-control" autocomplete="username" required autofocus>
+
+<body class="auth-page">
+
+    <main class="auth-container">
+
+        <!-- LEFT WELCOME PANEL -->
+
+        <section class="auth-welcome">
+
+            <div class="auth-circle one"></div>
+            <div class="auth-circle two"></div>
+            <div class="auth-circle three"></div>
+
+            <div class="welcome-copy">
+
+                <div class="brand-label">
+                    CARESTASH HEALTH
+                </div>
+
+                <h1>WELCOME<span>!</span></h1>
+
+                <p>
+                    Manage patient records and clinic
+                    activities in one secure workspace.
+                </p>
+
             </div>
-            <div class="mb-3">
-                <label class="form-label" for="password">Password</label>
-                <input id="password" type="password" name="password" class="form-control" autocomplete="current-password" required>
+
+            <?php include __DIR__ . '/../includes/auth_doctor.php'; ?>
+
+            <div class="welcome-footer">
+                Secure records. Connected healthcare.
             </div>
-            <button type="submit" class="btn btn-primary w-100 py-2">Sign in</button>
-        </form>
-        <div class="text-center mt-4">
-            <a href="../login.php" class="text-decoration-none">Back to user sign in</a>
-        </div>
+
+        </section>
+
+        <!-- RIGHT ADMIN LOGIN PANEL -->
+
+        <section class="auth-panel">
+
+            <div class="auth-content">
+
+                <!-- BRAND LOGO -->
+
+                <div class="auth-brand">
+
+                    <div>
+                        <strong>CareStash</strong>
+                        <span>Health</span>
+                    </div>
+
+                </div>
+
+                <!-- ADMIN LABEL -->
+
+                <div class="admin-label">
+
+                    ADMINISTRATOR PORTAL
+
+                </div>
+
+                <!-- HEADING -->
+
+                <div class="auth-heading">
+
+                    <h2>Administrator sign in</h2>
+
+                    <p>
+                        Authorized personnel only.
+                    </p>
+
+                </div>
+
+                <!-- ERROR MESSAGE -->
+
+                <?php if ($error): ?>
+
+                    <div class="auth-error" role="alert">
+
+                        <?= htmlspecialchars($error) ?>
+
+                    </div>
+
+                <?php endif; ?>
+
+                <!-- LOGIN FORM -->
+
+                <form method="POST"
+                      action="login.php">
+
+                    <!-- USERNAME -->
+
+                    <div class="auth-field">
+
+                        <label for="username">
+                            Username
+                        </label>
+
+                        <input
+                            id="username"
+                            type="text"
+                            name="username"
+                            placeholder="Enter your username"
+                            autocomplete="username"
+                            value="<?= htmlspecialchars($username) ?>"
+                            required
+                            autofocus
+                        >
+
+                    </div>
+
+                    <!-- PASSWORD -->
+
+                    <div class="auth-field">
+
+                        <label for="password">
+                            Password
+                        </label>
+
+                        <div class="auth-password">
+
+                            <input
+                                id="password"
+                                type="password"
+                                name="password"
+                                placeholder="Enter your password"
+                                autocomplete="current-password"
+                                required
+                            >
+
+                            <button
+                                type="button"
+                                class="password-toggle"
+                                id="passwordToggle"
+                                aria-label="Show password"
+                                aria-pressed="false"
+                            >
+                                Show
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <!-- SUBMIT BUTTON -->
+
+                    <button type="submit"
+                            class="auth-submit">
+
+                        Sign in
+
+                    </button>
+
+                </form>
+
+                <!-- BACK TO USER LOGIN -->
+
+                <div class="auth-links">
+
+                    <a href="../index.php">
+
+                        &larr; Back to user sign in
+
+                    </a>
+
+                </div>
+
+            </div>
+
+        </section>
+
     </main>
+
+    <!-- SHOW / HIDE PASSWORD -->
+
+    <script>
+
+        const password =
+            document.getElementById('password');
+
+        const toggle =
+            document.getElementById('passwordToggle');
+
+        toggle.addEventListener('click', function () {
+
+            const hidden =
+                password.type === 'password';
+
+            password.type =
+                hidden ? 'text' : 'password';
+
+            toggle.textContent =
+                hidden ? 'Hide' : 'Show';
+
+            toggle.setAttribute(
+                'aria-pressed',
+                String(hidden)
+            );
+
+            toggle.setAttribute(
+                'aria-label',
+                hidden ? 'Hide password' : 'Show password'
+            );
+
+        });
+
+    </script>
+
 </body>
+
 </html>

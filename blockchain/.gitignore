@@ -1,0 +1,61 @@
+# Node modules
+/node_modules
+
+# Compilation output
+/dist
+
+# pnpm deploy output
+/bundle
+
+# Hardhat Build Artifacts
+/artifacts
+
+# Hardhat compilation (v2) support directory
+/cache
+
+# Typechain output
+/types
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Hardhat coverage reports
+/coverage
+
+# Gas snapshot files
+/.gas-snapshot
+
+# Snapshot cheatcodes output
+/snapshots
+
+
+# =====================================
+# CARESTASH BLOCKCHAIN INTEGRATION
+# =====================================
+
+# Node.js dependencies
+blockchain/node_modules/
+
+# Hardhat generated files
+blockchain/artifacts/
+blockchain/cache/
+blockchain/types/
+blockchain/coverage/
+
+# Temporary local blockchain deployments
+blockchain/ignition/deployments/chain-31337/
+
+# Private configuration and secrets
+.env
+.env.*
+!.env.example
+blockchain-token.txt
+carestash-private/
+
+# Temporary test documents
+test_certificate.txt
+
+# Temporary logs
+*.log

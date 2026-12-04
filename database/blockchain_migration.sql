@@ -1,0 +1,20 @@
+
+ALTER TABLE blockchain_documents
+
+ADD COLUMN transaction_hash VARCHAR(66)
+DEFAULT NULL,
+
+ADD COLUMN block_number BIGINT UNSIGNED
+DEFAULT NULL,
+
+ADD COLUMN contract_address VARCHAR(42)
+DEFAULT NULL,
+
+ADD COLUMN chain_id BIGINT UNSIGNED
+DEFAULT NULL,
+
+ADD COLUMN revoke_transaction_hash VARCHAR(66)
+DEFAULT NULL,
+
+ADD COLUMN revoke_block_number BIGINT UNSIGNED
+DEFAULT NULL;
