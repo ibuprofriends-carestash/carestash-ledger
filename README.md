@@ -55,6 +55,20 @@ real patient data.
 - In **Users → Edit**, an admin can link one User account to one patient record. The patient dashboard shows only that linked record; new accounts must be linked by clinic staff before records are visible.
 - Doctor-role accounts can sign in through the regular user login and publish status, clinic location/hours, public messages, and planned absence dates from **My availability**. Patients can view active doctors' published information on their dashboard.
 
+## Duplicate Detection and Pop-up Warnings
+Submitting a record that matches an existing entry stops before anything is written and shows a pop-up warning describing the existing entry. Shared logic lives in `includes/duplicate_guard.php`; the pop-up is rendered by `admin/includes/footer.php` and the doctor portal pages.
+
+| Record | Treated as a duplicate when | Where |
+|---|---|---|
+| Patient record | Same full name (case/space-insensitive) and date of birth | `admin/create.php`, `doctors/log_record.php` |
+| Visit | Same patient, visit date, complaint, and diagnosis | `doctors/patient_view.php` |
+| Laboratory request | Same patient, consultation, and tests, and the earlier request is still open | `admin/lab_request_create.php` |
+| Medical certificate | Same patient, exam date, purpose, findings, recommendation, and leave dates | `admin/medical_certificate_create.php` |
+| Appointment | Same patient already scheduled at the same start time | `admin/appointment_create.php` |
+| Document hash | SHA-256 hash is already on the chain | `admin/document_verification.php` |
+
+Checks run on the server, so they cannot be bypassed from the browser. The check and insert are serialized (row lock or `GET_LOCK`) so two simultaneous submissions cannot both succeed. The old "confirm creating duplicate record anyway" checkbox in the doctor portal was removed because duplicates are now blocked outright.
+
 ## Project Structure
 ```
 health_records/
@@ -62,6 +76,7 @@ health_records/
 │   └── database.php        # PDO DB connection
 ├── includes/
 │   └── session.php         # shared session starter
+│   └── duplicate_guard.php # duplicate detection + pop-up warning
 ├── database/
 │   └── health_records_db.sql
 ├── admin/

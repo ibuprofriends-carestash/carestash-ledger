@@ -13,6 +13,7 @@ if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
 }
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -100,23 +101,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Patient complaint / symptoms are required.';
     }
 
-    // US-17: Check for existing records with the same name + DOB unless confirmed
-    $confirmDuplicate = isset($_POST['confirm_duplicate']) && $_POST['confirm_duplicate'] === '1';
-    if (empty($errors) && !$confirmDuplicate) {
-        $dupStmt = $pdo->prepare("
-            SELECT id, full_name, date_of_birth, contact_number, record_status
-            FROM patients
-            WHERE LOWER(TRIM(full_name)) = LOWER(TRIM(?)) AND date_of_birth = ?
-        ");
-        $dupStmt->execute([$form['full_name'], $form['date_of_birth']]);
-        $duplicateMatches = $dupStmt->fetchAll(PDO::FETCH_ASSOC);
+    // Duplicate check: same full name + date of birth as an existing record.
+    // Execution stops before any insert and a pop-up warning is shown instead.
+    if (empty($errors)) {
+        dg_lock($pdo, 'patient:' . dg_normalize($form['full_name']) . '|' . $form['date_of_birth']);
+        $duplicateMatches = dg_find_duplicate_patients($pdo, $form['full_name'], $form['date_of_birth']);
 
         if (!empty($duplicateMatches)) {
-            $errors[] = 'A patient record with the same name and date of birth already exists. Review below or check "Confirm creating duplicate record" to proceed.';
+            dg_unlock_all($pdo);
+            dg_queue_warning(
+                'Duplicate patient record',
+                'A patient record with the same name and date of birth already exists, so this record was not saved.',
+                array_map('dg_describe_patient', $duplicateMatches)
+            );
         }
     }
 
-    if (empty($errors)) {
+    if (empty($errors) && empty($duplicateMatches)) {
         $patientCols = $pdo->query("SHOW COLUMNS FROM patients")->fetchAll(PDO::FETCH_COLUMN);
         $hasComplaintCol = in_array('chief_complaint', $patientCols, true)
             ? 'chief_complaint'
@@ -212,6 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $pdo->commit();
+            dg_unlock_all($pdo);
 
             $_SESSION['flash'] = [
                 'type'    => 'success',
@@ -221,6 +223,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         } catch (Throwable $e) {
             $pdo->rollBack();
+            dg_unlock_all($pdo);
             throw $e;
         }
     }
@@ -270,23 +273,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="card-body p-4">
                 <form method="POST" action="log_record.php">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
-
-                    <?php if (!empty($duplicateMatches)): ?>
-                        <div class="alert alert-warning">
-                            <div class="fw-bold mb-1">Existing Matching Record(s) Found:</div>
-                            <ul class="small mb-2">
-                                <?php foreach ($duplicateMatches as $dm): ?>
-                                    <li>#<?= (int)$dm['id'] ?> · <?= htmlspecialchars($dm['full_name']) ?> (DOB: <?= htmlspecialchars($dm['date_of_birth']) ?> · Status: <?= htmlspecialchars($dm['record_status']) ?>)</li>
-                                <?php endforeach; ?>
-                            </ul>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="confirm_duplicate" name="confirm_duplicate" value="1">
-                                <label class="form-check-label small fw-semibold" for="confirm_duplicate">
-                                    Confirm creating duplicate record anyway
-                                </label>
-                            </div>
-                        </div>
-                    <?php endif; ?>
 
                     <div class="row g-3">
                         <div class="col-md-5">
@@ -375,5 +361,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         });
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <?php dg_render_modal(); ?>
 </body>
 </html>

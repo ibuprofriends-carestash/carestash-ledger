@@ -4,6 +4,7 @@ require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
 require_once __DIR__ . '/../includes/record_guard.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -100,6 +101,29 @@ try {
 
     // US-11: Reject invalid patient records.
     requireValidPatient($pdo, $patientId);
+
+    // Duplicate check: identical certificate for this patient. (The patient row
+    // is already locked FOR UPDATE above, which serializes concurrent submissions.)
+    $duplicateCertificates = dg_find_duplicate_certificate(
+        $pdo,
+        $patientId,
+        $examinationDate,
+        $purpose,
+        $findings,
+        $recommendation,
+        $leaveFrom !== '' ? $leaveFrom : null,
+        $leaveTo !== '' ? $leaveTo : null
+    );
+    if (!empty($duplicateCertificates)) {
+        $pdo->rollBack();
+        dg_queue_warning(
+            'Duplicate medical certificate',
+            'An identical medical certificate already exists for this patient, so no new certificate was created.',
+            array_map('dg_describe_certificate', $duplicateCertificates)
+        );
+        header('Location: ' . $returnUrl);
+        exit;
+    }
 
     $stmt = $pdo->prepare("
         INSERT INTO medical_certificates (

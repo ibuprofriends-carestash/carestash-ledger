@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/audit.php';
 require_once __DIR__ . '/../includes/blockchain.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 $page_title = 'Blockchain Verification';
 
@@ -237,34 +238,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 // Prevent duplicate local records.
+                dg_lock($pdo, 'doc:' . $hash);
 
-                $check = $pdo->prepare("
-                    SELECT id
-                    FROM blockchain_documents
-                    WHERE document_hash = ?
-                ");
+                $localDuplicates = dg_find_duplicate_document_hash($pdo, $hash);
 
-                $check->execute([$hash]);
-
-                if ($check->fetch()) {
-
-                    throw new RuntimeException(
-                        'This document hash already has a local record.'
+                if ($localDuplicates) {
+                    throw new DuplicateRecordException(
+                        'That document hash is already registered on the ledger, so it was not added again.',
+                        0,
+                        null
                     );
-
                 }
 
                 // Prevent duplicate blockchain records.
-
-                $existing =
-                    blockchainVerifyDocument($hash);
+                $existing = blockchainVerifyDocument($hash);
 
                 if (!empty($existing['exists'])) {
-
-                    throw new RuntimeException(
-                        'This hash is already registered on Ethereum.'
+                    throw new DuplicateRecordException(
+                        'This hash is already registered on Ethereum, so it was not added again.'
                     );
-
                 }
 
                 // =================================
@@ -366,6 +358,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
 
                 $pdo->commit();
+                dg_unlock_all($pdo);
 
                 $message =
                     'Document successfully registered on blockchain. '
@@ -379,10 +372,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                
+                dg_unlock_all($pdo);
+
+                if ($e instanceof DuplicateRecordException) {
+                    dg_queue_warning(
+                        'Duplicate document hash',
+                        $e->getMessage(),
+                        isset($localDuplicates) && $localDuplicates
+                            ? array_map('dg_describe_document', $localDuplicates)
+                            : []
+                    );
+                } elseif ($chainResult !== null) {
 
                 error_log($e->getMessage());
-
-                if ($chainResult !== null) {
 
                     $errors[] =
                         'Ethereum registration succeeded, '
