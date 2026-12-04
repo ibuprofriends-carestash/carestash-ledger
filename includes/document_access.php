@@ -18,12 +18,14 @@ function documentDoctorCondition(): string
         (SELECT 1 FROM patient_doctors pd WHERE pd.patient_id = d.patient_id AND pd.doctor_user_id = u.id))";
 }
 
-function visibleDocuments(PDO $db, int $user, ?int $id = null, bool $withContents = false): array
+function visibleDocuments(PDO $db, int $user, ?int $id = null, bool $withContents = false, ?int $patient = null): array
 {
     $doctor = documentDoctorCondition();
-    $sql = "SELECT d.id, d.title, d.media_type, d.created_at, d.anchored_at, d.transaction_hash,
+    $sql = "SELECT d.id, d.patient_id, p.full_name AS patient_name,
+                   d.title, d.media_type, d.created_at, d.anchored_at, d.transaction_hash,
                    d.digest, $doctor AS can_manage" . ($withContents ? ', d.contents' : '') . "
             FROM medical_documents d JOIN users u ON u.id = ? AND u.status = 'Active'
+            JOIN patients p ON p.id = d.patient_id
             WHERE ($doctor OR (u.role IN ('User','Patient') AND EXISTS
                 (SELECT 1 FROM patient_accounts a WHERE a.patient_id = d.patient_id AND a.user_id = u.id))
                 OR EXISTS (SELECT 1 FROM medical_document_viewers v WHERE v.document_id = d.id AND v.user_id = u.id))";
@@ -32,7 +34,11 @@ function visibleDocuments(PDO $db, int $user, ?int $id = null, bool $withContent
         $sql .= ' AND d.id = ?';
         $args[] = $id;
     }
-    $stmt = $db->prepare($sql . ' ORDER BY d.id DESC');
+    if ($patient !== null) {
+        $sql .= ' AND d.patient_id = ?';
+        $args[] = $patient;
+    }
+    $stmt = $db->prepare($sql . ' ORDER BY p.full_name, d.patient_id, d.id DESC');
     $stmt->execute($args);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

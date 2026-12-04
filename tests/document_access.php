@@ -19,20 +19,31 @@ foreach ([1=>'Doctor', 2=>'User', 3=>'Doctor', 4=>'Admin', 5=>'User'] as $id=>$r
     $db->prepare("INSERT INTO users (id, full_name,email,username,password,role,status)
         VALUES (?, 'QA',?,?, 'fixture',?, 'Active')")->execute([$id,"qa$id@example.test","qa$id",$role]);
 }
-$db->exec("INSERT INTO patients (id,full_name,date_of_birth,gender) VALUES (1,'QA','2000-01-01','Other')");
-$db->exec('INSERT INTO patient_accounts (user_id,patient_id) VALUES (2,1)');
-$db->exec('INSERT INTO patient_doctors (patient_id,doctor_user_id) VALUES (1,1),(1,3)');
+$db->exec("INSERT INTO patients (id,full_name,date_of_birth,gender) VALUES
+    (1,'QA','2000-01-01','Other'),(2,'QA','2000-01-01','Other')");
+$db->exec('INSERT INTO patient_accounts (user_id,patient_id) VALUES (2,1),(5,2)');
+$db->exec('INSERT INTO patient_doctors (patient_id,doctor_user_id) VALUES (1,1),(1,3),(2,1)');
 $db->beginTransaction();
 $first = storeMedicalDocument($db,1,1,'First','text/plain','identical');
 $second = storeMedicalDocument($db,1,3,'Second','text/plain','identical');
+$third = storeMedicalDocument($db,2,1,'Third','text/plain','another patient');
 $db->commit();
 $read = static function ($who,$id) use ($db) { return visibleDocuments($db,$who,$id); };
 expectAccess($read(1,$first) && $read(2,$first) && !$read(3,$first) && !$read(4,$first),
     'Only the designated doctor and linked patient start with access.');
 expectAccess(!$read(1,$second) && $read(3,$second), 'Identical file bytes have independent permissions.');
+$listedIds = static function (int $viewer, ?int $patient = null) use ($db): array {
+    return array_map('intval', array_column(visibleDocuments($db, $viewer, patient: $patient), 'id'));
+};
+expectAccess($listedIds(1) === [$first, $third] && $listedIds(1, 2) === [$third],
+    'Patient filters keep same-name patients separate and exclude documents assigned to another doctor.');
+expectAccess($listedIds(2, 1) === [$second, $first] && $listedIds(2, 2) === [],
+    'A patient cannot list another patient’s documents.');
 changeDocumentViewer($db,1,$first,'grant','qa5@example.test');
 changeDocumentViewer($db,1,$first,'grant','qa5@example.test');
 expectAccess($read(5,$first) && !$read(5,$second), 'A repeated grant applies to one document.');
+expectAccess($listedIds(5, 1) === [$first] && $listedIds(5, 2) === [$third],
+    'A shared document appears alongside the viewer’s own patient group with the same access rules.');
 try {
     changeDocumentViewer($db,5,$first,'grant','qa4@example.test');
     throw new RuntimeException('Unexpected permission change');

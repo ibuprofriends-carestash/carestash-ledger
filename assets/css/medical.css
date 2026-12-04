@@ -129,6 +129,29 @@ a:hover {
     letter-spacing: -0.035em;
 }
 
+.document-page {
+    padding-bottom: 6rem;
+}
+
+.document-list li + li {
+    border-top: 1px solid var(--medical-border);
+}
+
+.document-list li:first-child {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+}
+
+.document-list li:last-child {
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+}
+
+.document-list li:hover,
+.document-list li:focus-within {
+    background-color: var(--medical-green-soft);
+}
+
 .section-heading {
     align-items: center;
     display: flex;
@@ -760,6 +783,19 @@ html[data-theme="dark"] .form-select:focus {
 html[data-theme="dark"] .form-select option {
     background-color: #172320;
     color: #e5efeb;
+}
+
+html[data-theme="dark"] .document-page .btn-success {
+    --bs-btn-active-bg: #a0dbbd;
+    --bs-btn-active-border-color: #a0dbbd;
+    --bs-btn-active-color: #173b39;
+    --bs-btn-disabled-color: #173b39;
+    --bs-btn-hover-color: #173b39;
+    color: #173b39;
+}
+
+html[data-theme="dark"] .document-page .form-select {
+    --bs-form-select-bg-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23e5efeb' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 html[data-theme="dark"] .form-label,
