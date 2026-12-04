@@ -12,9 +12,9 @@ if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
     exit();
 }
 
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../includes/duplicate_guard.php';
-require_once __DIR__ . '/../includes/patient_link.php';
+require_once _DIR_ . '/../config/database.php';
+require_once _DIR_ . '/../includes/duplicate_guard.php';
+require_once _DIR_ . '/../includes/patient_link.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -50,46 +50,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedToken = $_POST['csrf_token'] ?? '';
     if (!is_string($postedToken) || !hash_equals($_SESSION['csrf_token'], $postedToken)) {
         $errors[] = 'Session expired. Reload the page and try again.';
-    }
-
-    if ($form['full_name'] === '') {
-        $errors[] = 'Patient full name is required.';
-    }
-
-    if ($form['date_of_birth'] === '') {
-        $errors[] = 'Date of birth is required.';
-    }
-
-    if ($form['chief_complaint'] === '') {
-        $errors[] = 'Patient complaint / symptoms are required.';
-    }
-
-    // Duplicate check: same full name + date of birth as an existing record.
-    // Execution stops before any insert and a pop-up warning is shown instead.
-    if (empty($errors)) {
-        dg_lock($pdo, 'patient:' . dg_normalize($form['full_name']) . '|' . $form['date_of_birth']);
-        $duplicateMatches = dg_find_duplicate_patients($pdo, $form['full_name'], $form['date_of_birth']);
-
-        if (!empty($duplicateMatches)) {
-            dg_unlock_all($pdo);
-            dg_queue_warning(
-                'Duplicate patient record',
-                'A patient record with the same name and date of birth already exists, so this record was not saved.',
-                array_map('dg_describe_patient', $duplicateMatches)
-            );
-        }
-    }
-
-    if (empty($errors) && empty($duplicateMatches)) {
-        $patientCols = $pdo->query("SHOW COLUMNS FROM patients")->fetchAll(PDO::FETCH_COLUMN);
-        $hasComplaintCol = in_array('chief_complaint', $patientCols, true)
-            ? 'chief_complaint'
-            : (in_array('complaint', $patientCols, true) ? 'complaint' : null);
-
-        $notesToSave = $form['notes'];
-        if ($hasComplaintCol === null && $form['chief_complaint'] !== '') {
-            $complaintBlock = "Chief Complaint:\n" . $form['chief_complaint'];
-            $notesToSave = $notesToSave !== '' ? $complaintBlock . "\n\nClinical Notes:\n" . $notesToSave : $complaintBlock;
     } else {
         $form['full_name']      = trim((string)($_POST['full_name'] ?? ''));
         $form['date_of_birth']  = trim((string)($_POST['date_of_birth'] ?? ''));
@@ -99,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['email']          = trim((string)($_POST['email'] ?? ''));
         $form['address']        = trim((string)($_POST['address'] ?? ''));
         $form['admission_date'] = trim((string)($_POST['admission_date'] ?? $systemDate));
-        $form['complaint']      = trim((string)($_POST['complaint'] ?? ''));
+        $form['complaint']      = trim((string)($_POST['complaint'] ?? ($_POST['chief_complaint'] ?? '')));
         $form['diagnosis']      = trim((string)($_POST['diagnosis'] ?? ''));
         $form['allergies']      = trim((string)($_POST['allergies'] ?? 'None'));
         $form['medications']    = trim((string)($_POST['medications'] ?? ''));
@@ -108,50 +68,102 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($form['full_name'] === '') {
             $errors[] = 'Patient full name is required.';
         }
+        if ($form['date_of_birth'] === '') {
+            $errors[] = 'Date of birth is required.';
+        }
+        if ($form['complaint'] === '') {
+            $errors[] = 'Patient complaint / symptoms are required.';
+        }
         if ($form['diagnosis'] === '') {
             $errors[] = 'Diagnosis is required.';
         }
+
         if ($form['admission_date'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $form['admission_date'])) {
             $form['admission_date'] = $systemDate;
         } elseif ($form['admission_date'] === '') {
             $form['admission_date'] = $systemDate;
         }
 
+        // Duplicate check: same full name + date of birth as an existing record.
+        // Execution stops before any insert and a pop-up warning is shown instead.
+        $duplicateMatches = [];
         if (empty($errors)) {
+            dg_lock($pdo, 'patient:' . dg_normalize($form['full_name']) . '|' . $form['date_of_birth']);
+            $duplicateMatches = dg_find_duplicate_patients($pdo, $form['full_name'], $form['date_of_birth']);
+
+            if (!empty($duplicateMatches)) {
+                dg_unlock_all($pdo);
+                dg_queue_warning(
+                    'Duplicate patient record',
+                    'A patient record with the same name and date of birth already exists, so this record was not saved.',
+                    array_map('dg_describe_patient', $duplicateMatches)
+                );
+            }
+        }
+
+        if (empty($errors) && empty($duplicateMatches)) {
+            $patientCols = $pdo->query("SHOW COLUMNS FROM patients")->fetchAll(PDO::FETCH_COLUMN);
+            $hasComplaintCol = in_array('chief_complaint', $patientCols, true)
+                ? 'chief_complaint'
+                : (in_array('complaint', $patientCols, true) ? 'complaint' : null);
+
+            $notesToSave = $form['notes'];
+            if ($hasComplaintCol === null && $form['complaint'] !== '') {
+                $complaintBlock = "Chief Complaint:\n" . $form['complaint'];
+                $notesToSave = $notesToSave !== '' ? $complaintBlock . "\n\nClinical Notes:\n" . $notesToSave : $complaintBlock;
+            }
+
             $fullName = $form['full_name'];
             $email = $form['email'];
 
-            $formattedNotes = '';
-            if ($form['complaint'] !== '') {
-                $formattedNotes .= "Chief Complaint:\n" . $form['complaint'];
-            }
-            if ($form['notes'] !== '') {
-                $formattedNotes .= ($formattedNotes !== '' ? "\n\n" : '') . "Clinical Notes:\n" . $form['notes'];
-            }
-
             $pdo->beginTransaction();
             try {
-                $insPatient = $pdo->prepare("
-                    INSERT INTO patients (
-                        full_name, date_of_birth, gender, blood_type,
-                        contact_number, address, admission_date, diagnosis,
-                        allergies, medications, notes, doctor_name, record_status
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid')
-                ");
-                $insPatient->execute([
-                    $fullName,
-                    $form['date_of_birth'] !== '' ? $form['date_of_birth'] : null,
-                    $form['gender'] !== '' ? $form['gender'] : null,
-                    $form['blood_type'] !== '' ? $form['blood_type'] : null,
-                    $form['contact_number'] !== '' ? $form['contact_number'] : null,
-                    $form['address'] !== '' ? $form['address'] : null,
-                    $form['admission_date'],
-                    $form['diagnosis'],
-                    $form['allergies'] !== '' ? $form['allergies'] : 'None',
-                    $form['medications'],
-                    $formattedNotes,
-                    $doctorLabel,
-                ]);
+                if ($hasComplaintCol !== null) {
+                    $insPatient = $pdo->prepare("
+                        INSERT INTO patients (
+                            full_name, date_of_birth, gender, blood_type,
+                            contact_number, address, admission_date, {$hasComplaintCol}, diagnosis,
+                            allergies, medications, notes, doctor_name, record_status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid')
+                    ");
+                    $insPatient->execute([
+                        $fullName,
+                        $form['date_of_birth'],
+                        $form['gender'] !== '' ? $form['gender'] : null,
+                        $form['blood_type'] !== '' ? $form['blood_type'] : null,
+                        $form['contact_number'] !== '' ? $form['contact_number'] : null,
+                        $form['address'] !== '' ? $form['address'] : null,
+                        $form['admission_date'],
+                        $form['complaint'],
+                        $form['diagnosis'],
+                        $form['allergies'] !== '' ? $form['allergies'] : 'None',
+                        $form['medications'],
+                        $notesToSave,
+                        $doctorLabel,
+                    ]);
+                } else {
+                    $insPatient = $pdo->prepare("
+                        INSERT INTO patients (
+                            full_name, date_of_birth, gender, blood_type,
+                            contact_number, address, admission_date, diagnosis,
+                            allergies, medications, notes, doctor_name, record_status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid')
+                    ");
+                    $insPatient->execute([
+                        $fullName,
+                        $form['date_of_birth'],
+                        $form['gender'] !== '' ? $form['gender'] : null,
+                        $form['blood_type'] !== '' ? $form['blood_type'] : null,
+                        $form['contact_number'] !== '' ? $form['contact_number'] : null,
+                        $form['address'] !== '' ? $form['address'] : null,
+                        $form['admission_date'],
+                        $form['diagnosis'],
+                        $form['allergies'] !== '' ? $form['allergies'] : 'None',
+                        $form['medications'],
+                        $notesToSave,
+                        $doctorLabel,
+                    ]);
+                }
 
                 $patientId = (int)$pdo->lastInsertId();
 
@@ -181,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $doctorUserId,
                         $doctorLabel,
                         $form['admission_date'],
-                        $form['complaint'] !== '' ? $form['complaint'] : 'Initial clinical record',
+                        $form['complaint'],
                         $form['diagnosis'],
                         $form['notes'],
                         $form['medications'],
@@ -204,6 +216,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->commit();
+                dg_unlock_all($pdo);
 
                 $_SESSION['flash'] = [
                     'type'    => 'success',
@@ -213,22 +226,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit();
             } catch (Throwable $e) {
                 $pdo->rollBack();
+                dg_unlock_all($pdo);
                 throw $e;
             }
-
-            $pdo->commit();
-            dg_unlock_all($pdo);
-
-            $_SESSION['flash'] = [
-                'type'    => 'success',
-                'message' => 'Clinical record #' . $newPatientId . ' logged and patient account "' . $creds['username'] . '" created (Role: User).',
-            ];
-            header('Location: patients.php');
-            exit();
-        } catch (Throwable $e) {
-            $pdo->rollBack();
-            dg_unlock_all($pdo);
-            throw $e;
         }
     }
 }
