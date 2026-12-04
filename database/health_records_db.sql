@@ -21,13 +21,32 @@ SET time_zone = "+00:00";
 -- Database: `health_records_db`
 --
 
+CREATE DATABASE IF NOT EXISTS health_records_db;
+USE health_records_db;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `activity_logs`
+--
+
+CREATE TABLE IF NOT EXISTS `activity_logs` (
+  `id` int(11) NOT NULL,
+  `patient_id` int(11) NOT NULL,
+  `admin_id` int(11) NOT NULL,
+  `performed_by` varchar(50) NOT NULL,
+  `action` varchar(50) NOT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 -- --------------------------------------------------------
 
 --
 -- Table structure for table `admins`
 --
 
-CREATE TABLE `admins` (
+CREATE TABLE IF NOT EXISTS `admins` (
   `id` int(11) NOT NULL,
   `username` varchar(50) NOT NULL,
   `password` varchar(255) NOT NULL,
@@ -47,7 +66,7 @@ INSERT INTO `admins` (`id`, `username`, `password`, `created_at`) VALUES
 -- Table structure for table `appointments`
 --
 
-CREATE TABLE `appointments` (
+CREATE TABLE IF NOT EXISTS `appointments` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `account_id` int(11) NOT NULL,
@@ -65,7 +84,7 @@ CREATE TABLE `appointments` (
 -- Table structure for table `doctor_availability`
 --
 
-CREATE TABLE `doctor_availability` (
+CREATE TABLE IF NOT EXISTS `doctor_availability` (
   `doctor_id` int(11) NOT NULL,
   `status` enum('At clinic','Available','Unavailable') NOT NULL DEFAULT 'Unavailable',
   `clinic_location` varchar(150) DEFAULT NULL,
@@ -83,7 +102,7 @@ CREATE TABLE `doctor_availability` (
 -- Table structure for table `lab_requests`
 --
 
-CREATE TABLE `lab_requests` (
+CREATE TABLE IF NOT EXISTS `lab_requests` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `consultation` text NOT NULL,
@@ -99,7 +118,7 @@ CREATE TABLE `lab_requests` (
 -- Table structure for table `medical_certificates`
 --
 
-CREATE TABLE `medical_certificates` (
+CREATE TABLE IF NOT EXISTS `medical_certificates` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `account_id` int(11) NOT NULL,
@@ -120,7 +139,7 @@ CREATE TABLE `medical_certificates` (
 -- Table structure for table `patients`
 --
 
-CREATE TABLE `patients` (
+CREATE TABLE IF NOT EXISTS `patients` (
   `id` int(11) NOT NULL,
   `full_name` varchar(100) NOT NULL,
   `date_of_birth` date NOT NULL,
@@ -153,7 +172,7 @@ INSERT INTO `patients` (`id`, `full_name`, `date_of_birth`, `gender`, `contact_n
 -- Table structure for table `patient_accounts`
 --
 
-CREATE TABLE `patient_accounts` (
+CREATE TABLE IF NOT EXISTS `patient_accounts` (
   `user_id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `linked_at` timestamp NOT NULL DEFAULT current_timestamp()
@@ -172,7 +191,7 @@ INSERT INTO `patient_accounts` (`user_id`, `patient_id`, `linked_at`) VALUES
 -- Table structure for table `patient_doctors`
 --
 
-CREATE TABLE `patient_doctors` (
+CREATE TABLE IF NOT EXISTS `patient_doctors` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `doctor_user_id` int(11) NOT NULL,
@@ -194,7 +213,7 @@ INSERT INTO `patient_doctors` (`id`, `patient_id`, `doctor_user_id`, `assigned_b
 -- Table structure for table `patient_history`
 --
 
-CREATE TABLE `patient_history` (
+CREATE TABLE IF NOT EXISTS `patient_history` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `snapshot` longtext NOT NULL,
@@ -220,7 +239,7 @@ INSERT INTO `patient_history` (`id`, `patient_id`, `snapshot`, `changed_by`, `ch
 -- Table structure for table `patient_visits`
 --
 
-CREATE TABLE `patient_visits` (
+CREATE TABLE IF NOT EXISTS `patient_visits` (
   `id` int(11) NOT NULL,
   `patient_id` int(11) NOT NULL,
   `doctor_user_id` int(11) NOT NULL,
@@ -248,7 +267,7 @@ INSERT INTO `patient_visits` (`id`, `patient_id`, `doctor_user_id`, `doctor_name
 -- Table structure for table `users`
 --
 
-CREATE TABLE `users` (
+CREATE TABLE IF NOT EXISTS `users` (
   `id` int(11) NOT NULL,
   `full_name` varchar(100) NOT NULL,
   `email` varchar(100) NOT NULL,
