@@ -14,76 +14,39 @@ if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/duplicate_guard.php';
+require_once __DIR__ . '/../includes/patient_link.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
 $doctorUserId = (int)$_SESSION['USERID'];
-$doctorNameLabel = 'Dr. ' . ($_SESSION['USERNAME'] ?? 'Doctor');
-$displayName = ucwords(strtolower(htmlspecialchars((string)($_SESSION['USERNAME'] ?? 'Doctor'))));
+$doctorUsername = (string)($_SESSION['USERNAME'] ?? 'Doctor');
+$doctorLabel = 'Dr. ' . $doctorUsername;
+$displayName = ucwords(strtolower(htmlspecialchars($doctorUsername)));
+
+$hasJunction = (bool)$pdo->query("SHOW TABLES LIKE 'patient_doctors'")->fetch();
+$hasVisitsTable = (bool)$pdo->query("SHOW TABLES LIKE 'patient_visits'")->fetch();
+$hasHistoryTable = (bool)$pdo->query("SHOW TABLES LIKE 'patient_history'")->fetch();
 
 $errors = [];
-$duplicateMatches = [];
 $form = [
-    'full_name'       => '',
-    'date_of_birth'   => '',
-    'gender'          => 'Male',
-    'contact_number'  => '',
-    'address'         => '',
-    'blood_type'      => '',
-    'chief_complaint' => '',
-    'diagnosis'       => '',
-    'allergies'       => '',
-    'medications'     => '',
-    'admission_date'  => $systemDate,
-    'notes'           => '',
+    'full_name'      => '',
+    'date_of_birth'  => '',
+    'gender'         => '',
+    'blood_type'     => '',
+    'contact_number' => '',
+    'email'          => '',
+    'address'        => '',
+    'admission_date' => $systemDate,
+    'complaint'      => '',
+    'diagnosis'      => '',
+    'allergies'      => 'None',
+    'medications'    => '',
+    'notes'          => '',
 ];
 
-/**
- * Generate a unique initial username and email from patient full name + DOB.
- */
-function generateInitialPatientCredentials(PDO $pdo, string $fullName, string $dob): array
-{
-    $nameSlug = preg_replace('/[^a-z0-9]/', '', strtolower(trim($fullName))) ?: 'patient';
-    $nameSlug = substr($nameSlug, 0, 24);
-    $dobCompact = preg_replace('/[^0-9]/', '', $dob) ?: '00000000';
-    $baseUsername = $nameSlug . $dobCompact;
-
-    $candidate = $baseUsername;
-    $suffix = 1;
-    $checkStmt = $pdo->prepare("SELECT id FROM users WHERE username = ? OR email = ? LIMIT 1");
-
-    while (true) {
-        $emailCandidate = $candidate . '@carestash.local';
-        $checkStmt->execute([$candidate, $emailCandidate]);
-        if (!$checkStmt->fetch(PDO::FETCH_ASSOC)) {
-            break;
-        }
-        $candidate = substr($baseUsername, 0, 44) . '_' . $suffix;
-        $suffix++;
-    }
-
-    // Initial password seeded from DOB (admin can reset/change later)
-    $initialPasswordPlain = 'CS-' . $dobCompact;
-    $passwordHash = password_hash($initialPasswordPlain, PASSWORD_DEFAULT);
-
-    return [
-        'username' => $candidate,
-        'email'    => $candidate . '@carestash.local',
-        'password' => $passwordHash,
-    ];
-}
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    foreach ($form as $key => $default) {
-        $form[$key] = trim((string)($_POST[$key] ?? ''));
-    }
-
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $form['admission_date']) || $form['admission_date'] !== $systemDate) {
-        $form['admission_date'] = $systemDate;
-    }
-
     $postedToken = $_POST['csrf_token'] ?? '';
     if (!is_string($postedToken) || !hash_equals($_SESSION['csrf_token'], $postedToken)) {
         $errors[] = 'Session expired. Reload the page and try again.';
@@ -127,89 +90,130 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($hasComplaintCol === null && $form['chief_complaint'] !== '') {
             $complaintBlock = "Chief Complaint:\n" . $form['chief_complaint'];
             $notesToSave = $notesToSave !== '' ? $complaintBlock . "\n\nClinical Notes:\n" . $notesToSave : $complaintBlock;
+    } else {
+        $form['full_name']      = trim((string)($_POST['full_name'] ?? ''));
+        $form['date_of_birth']  = trim((string)($_POST['date_of_birth'] ?? ''));
+        $form['gender']         = trim((string)($_POST['gender'] ?? ''));
+        $form['blood_type']     = trim((string)($_POST['blood_type'] ?? ''));
+        $form['contact_number'] = trim((string)($_POST['contact_number'] ?? ''));
+        $form['email']          = trim((string)($_POST['email'] ?? ''));
+        $form['address']        = trim((string)($_POST['address'] ?? ''));
+        $form['admission_date'] = trim((string)($_POST['admission_date'] ?? $systemDate));
+        $form['complaint']      = trim((string)($_POST['complaint'] ?? ''));
+        $form['diagnosis']      = trim((string)($_POST['diagnosis'] ?? ''));
+        $form['allergies']      = trim((string)($_POST['allergies'] ?? 'None'));
+        $form['medications']    = trim((string)($_POST['medications'] ?? ''));
+        $form['notes']          = trim((string)($_POST['notes'] ?? ''));
+
+        if ($form['full_name'] === '') {
+            $errors[] = 'Patient full name is required.';
+        }
+        if ($form['diagnosis'] === '') {
+            $errors[] = 'Diagnosis is required.';
+        }
+        if ($form['admission_date'] !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $form['admission_date'])) {
+            $form['admission_date'] = $systemDate;
+        } elseif ($form['admission_date'] === '') {
+            $form['admission_date'] = $systemDate;
         }
 
-        $pdo->beginTransaction();
-        try {
-            $columns = [
-                'full_name',
-                'date_of_birth',
-                'gender',
-                'contact_number',
-                'address',
-                'blood_type',
-            ];
-            $values = [
-                $form['full_name'],
-                $form['date_of_birth'],
-                $form['gender'] ?: 'Other',
-                $form['contact_number'],
-                $form['address'],
-                $form['blood_type'],
-            ];
+        if (empty($errors)) {
+            $fullName = $form['full_name'];
+            $email = $form['email'];
 
-            if ($hasComplaintCol !== null) {
-                $columns[] = $hasComplaintCol;
-                $values[] = $form['chief_complaint'];
+            $formattedNotes = '';
+            if ($form['complaint'] !== '') {
+                $formattedNotes .= "Chief Complaint:\n" . $form['complaint'];
+            }
+            if ($form['notes'] !== '') {
+                $formattedNotes .= ($formattedNotes !== '' ? "\n\n" : '') . "Clinical Notes:\n" . $form['notes'];
             }
 
-            $columns = array_merge($columns, [
-                'diagnosis',
-                'allergies',
-                'medications',
-                'doctor_name',
-                'admission_date',
-                'notes',
-                'record_status',
-            ]);
-            $values = array_merge($values, [
-                $form['diagnosis'],
-                $form['allergies'],
-                $form['medications'],
-                $doctorNameLabel,
-                $systemDate,
-                $notesToSave,
-                'Valid',
-            ]);
-
-            $placeholders = implode(', ', array_fill(0, count($columns), '?'));
-            $insertSql = "INSERT INTO patients (" . implode(', ', $columns) . ") VALUES ({$placeholders})";
-            $insert = $pdo->prepare($insertSql);
-            $insert->execute($values);
-
-            $newPatientId = (int)$pdo->lastInsertId();
-
-            // Dynamically create linked patient user account with role = 'User'
-            $creds = generateInitialPatientCredentials($pdo, $form['full_name'], $form['date_of_birth']);
-            $userIns = $pdo->prepare("
-                INSERT INTO users (full_name, email, username, password, role, status)
-                VALUES (?, ?, ?, ?, 'User', 'Active')
-            ");
-            $userIns->execute([
-                $form['full_name'],
-                $creds['email'],
-                $creds['username'],
-                $creds['password'],
-            ]);
-            $newUserId = (int)$pdo->lastInsertId();
-
-            $hasPatientAccounts = (bool)$pdo->query("SHOW TABLES LIKE 'patient_accounts'")->fetch();
-            if ($hasPatientAccounts) {
-                $linkAcc = $pdo->prepare("
-                    INSERT IGNORE INTO patient_accounts (user_id, patient_id)
-                    VALUES (?, ?)
+            $pdo->beginTransaction();
+            try {
+                $insPatient = $pdo->prepare("
+                    INSERT INTO patients (
+                        full_name, date_of_birth, gender, blood_type,
+                        contact_number, address, admission_date, diagnosis,
+                        allergies, medications, notes, doctor_name, record_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Valid')
                 ");
-                $linkAcc->execute([$newUserId, $newPatientId]);
-            }
+                $insPatient->execute([
+                    $fullName,
+                    $form['date_of_birth'] !== '' ? $form['date_of_birth'] : null,
+                    $form['gender'] !== '' ? $form['gender'] : null,
+                    $form['blood_type'] !== '' ? $form['blood_type'] : null,
+                    $form['contact_number'] !== '' ? $form['contact_number'] : null,
+                    $form['address'] !== '' ? $form['address'] : null,
+                    $form['admission_date'],
+                    $form['diagnosis'],
+                    $form['allergies'] !== '' ? $form['allergies'] : 'None',
+                    $form['medications'],
+                    $formattedNotes,
+                    $doctorLabel,
+                ]);
 
-            // Assign this new patient record to the logged-in doctor if patient_doctors exists
-            $hasJunction = (bool)$pdo->query("SHOW TABLES LIKE 'patient_doctors'")->fetch();
-            if ($hasJunction) {
-                $assign = $pdo->prepare("
-                    INSERT IGNORE INTO patient_doctors (patient_id, doctor_user_id, assigned_by)
-                    VALUES (?, ?, ?)
-                ");
-                $assign->execute([$newPatientId, $doctorUserId, $doctorUserId]);
+                $patientId = (int)$pdo->lastInsertId();
+
+                if ($hasJunction) {
+                    $linkDoc = $pdo->prepare("
+                        INSERT INTO patient_doctors (patient_id, doctor_user_id)
+                        VALUES (?, ?)
+                    ");
+                    $linkDoc->execute([$patientId, $doctorUserId]);
+                }
+
+                linkPatientToMatchingUserAccount($pdo, $patientId, [
+                    'full_name'      => $fullName,
+                    'email'          => $email,
+                    'contact_number' => $form['contact_number'],
+                ]);
+
+                if ($hasVisitsTable) {
+                    $insVisit = $pdo->prepare("
+                        INSERT INTO patient_visits (
+                            patient_id, doctor_user_id, doctor_name, visit_date,
+                            chief_complaint, diagnosis, clinical_notes, medications_prescribed
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ");
+                    $insVisit->execute([
+                        $patientId,
+                        $doctorUserId,
+                        $doctorLabel,
+                        $form['admission_date'],
+                        $form['complaint'] !== '' ? $form['complaint'] : 'Initial clinical record',
+                        $form['diagnosis'],
+                        $form['notes'],
+                        $form['medications'],
+                    ]);
+                }
+
+                if ($hasHistoryTable) {
+                    $snap = json_encode([
+                        'event'           => 'initial_record',
+                        'full_name'       => $fullName,
+                        'admission_date'  => $form['admission_date'],
+                        'chief_complaint' => $form['complaint'],
+                        'diagnosis'       => $form['diagnosis'],
+                        'allergies'       => $form['allergies'],
+                        'medications'     => $form['medications'],
+                        'notes'           => $form['notes'],
+                    ], JSON_UNESCAPED_UNICODE);
+                    $hStmt = $pdo->prepare("INSERT INTO patient_history (patient_id, snapshot, changed_by) VALUES (?, ?, ?)");
+                    $hStmt->execute([$patientId, $snap ?: '{}', $doctorLabel]);
+                }
+
+                $pdo->commit();
+
+                $_SESSION['flash'] = [
+                    'type'    => 'success',
+                    'message' => 'Clinical record #' . $patientId . ' logged for ' . $fullName . '.',
+                ];
+                header('Location: patient_view.php?id=' . $patientId);
+                exit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
             }
 
             $pdo->commit();
@@ -242,107 +246,118 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body class="bg-light">
 
     <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
-        <div class="container-fluid px-3 px-lg-4 portal-navbar-content">
+        <div class="container">
             <a class="navbar-brand fw-bold" href="index.php">CareStash Health | Doctor Portal</a>
-            <div class="d-flex align-items-center portal-navbar-actions">
-                <span class="text-white me-3 small">Dr. <strong><?= $displayName ?></strong></span>
-                <a href="patients.php" class="btn btn-outline-light btn-sm me-2">My Patients</a>
+            <div class="d-flex align-items-center flex-wrap gap-2">
+                <span class="text-white me-2 small">Dr. <strong><?= $displayName ?></strong></span>
+                <a href="index.php" class="btn btn-outline-light btn-sm">Dashboard &amp; Calendar</a>
+                <a href="patients.php" class="btn btn-outline-light btn-sm">Patient Records</a>
                 <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
             </div>
         </div>
     </nav>
 
     <div class="container pb-5">
-        <div class="mb-4">
-            <a href="patients.php" class="btn btn-sm btn-outline-secondary mb-2">&larr; Back to My Patients</a>
-            <h1 class="h3 text-success mb-1">Log Clinical Record</h1>
-            <p class="text-muted mb-0">Document what the patient is feeling, clinical findings, and care details. A linked patient account (Role: User) is generated automatically from name and date of birth.</p>
+        <div class="mb-3">
+            <a href="patients.php" class="btn btn-sm btn-outline-secondary">&larr; Back to Assigned Patients</a>
         </div>
-
-        <?php if (!empty($errors)): ?>
-            <div class="alert alert-danger border-0 shadow-sm">
-                <ul class="mb-0">
-                    <?php foreach ($errors as $err): ?>
-                        <li><?= htmlspecialchars($err) ?></li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
 
         <div class="card shadow-sm border-0">
             <div class="card-body p-4">
+                <h1 class="h4 text-success mb-1">Log Clinical Record</h1>
+                <p class="text-muted small mb-4">Create a new patient chart assigned to you and automatically link a matching patient account if one exists.</p>
+
+                <?php if (!empty($errors)): ?>
+                    <div class="alert alert-danger border-0 shadow-sm">
+                        <ul class="mb-0 small">
+                            <?php foreach ($errors as $err): ?>
+                                <li><?= htmlspecialchars($err) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+
                 <form method="POST" action="log_record.php">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
 
                     <div class="row g-3">
-                        <div class="col-md-5">
-                            <label class="form-label" for="full_name">Patient Full Name *</label>
-                            <input id="full_name" type="text" name="full_name" class="form-control" value="<?= htmlspecialchars($form['full_name']) ?>" required>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold" for="full_name">Patient Full Name *</label>
+                            <input id="full_name" type="text" name="full_name" class="form-control"
+                                   value="<?= htmlspecialchars($form['full_name']) ?>" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label" for="date_of_birth">Date of Birth *</label>
-                            <input id="date_of_birth" type="date" name="date_of_birth" class="form-control" max="<?= htmlspecialchars($systemDate) ?>" value="<?= htmlspecialchars($form['date_of_birth']) ?>" required>
+                            <label class="form-label fw-semibold" for="date_of_birth">Date of Birth</label>
+                            <input id="date_of_birth" type="date" name="date_of_birth" class="form-control"
+                                   value="<?= htmlspecialchars($form['date_of_birth']) ?>">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label" for="gender">Gender</label>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold" for="admission_date">Visit / Admission Date *</label>
+                            <input id="admission_date" type="date" name="admission_date" class="form-control"
+                                   value="<?= htmlspecialchars($form['admission_date']) ?>" required>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold" for="gender">Gender</label>
                             <select id="gender" name="gender" class="form-select">
-                                <?php foreach (['Male', 'Female', 'Other'] as $g): ?>
-                                    <option value="<?= $g ?>" <?= $form['gender'] === $g ? 'selected' : '' ?>><?= $g ?></option>
-                                <?php endforeach; ?>
+                                <option value="">Select...</option>
+                                <option value="Female" <?= $form['gender'] === 'Female' ? 'selected' : '' ?>>Female</option>
+                                <option value="Male" <?= $form['gender'] === 'Male' ? 'selected' : '' ?>>Male</option>
+                                <option value="Other" <?= $form['gender'] === 'Other' ? 'selected' : '' ?>>Other</option>
                             </select>
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label" for="blood_type">Blood Type</label>
-                            <input id="blood_type" type="text" name="blood_type" class="form-control" placeholder="e.g., O+" value="<?= htmlspecialchars($form['blood_type']) ?>">
-                        </div>
-
-                        <div class="col-md-4">
-                            <label class="form-label" for="contact_number">Contact Number</label>
-                            <input id="contact_number" type="text" name="contact_number" class="form-control" value="<?= htmlspecialchars($form['contact_number']) ?>">
-                        </div>
-                        <div class="col-md-5">
-                            <label class="form-label" for="address">Address</label>
-                            <input id="address" type="text" name="address" class="form-control" value="<?= htmlspecialchars($form['address']) ?>">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold" for="blood_type">Blood Type</label>
+                            <input id="blood_type" type="text" name="blood_type" class="form-control"
+                                   placeholder="e.g., O+, B+" value="<?= htmlspecialchars($form['blood_type']) ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label" for="admission_date">Visit / Admission Date</label>
-                            <input id="admission_date" type="date" name="admission_date" class="form-control"
-                                   min="<?= htmlspecialchars($systemDate) ?>"
-                                   max="<?= htmlspecialchars($systemDate) ?>"
-                                   value="<?= htmlspecialchars($systemDate) ?>"
-                                   data-system-date="<?= htmlspecialchars($systemDate) ?>" required>
+                            <label class="form-label fw-semibold" for="contact_number">Contact Number</label>
+                            <input id="contact_number" type="text" name="contact_number" class="form-control"
+                                   value="<?= htmlspecialchars($form['contact_number']) ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold" for="email">Patient Email (for Account Match)</label>
+                            <input id="email" type="email" name="email" class="form-control"
+                                   value="<?= htmlspecialchars($form['email']) ?>">
                         </div>
 
-                        <div class="col-12">
-                            <label class="form-label fw-semibold" for="chief_complaint">Patient Complaint / Symptoms *</label>
-                            <textarea id="chief_complaint" name="chief_complaint" rows="3" class="form-control"
-                                      placeholder="Describe what the patient is feeling, symptom onset, severity, location, or duration (e.g., throbbing headache for 2 days, mild fever, dizziness)..."
-                                      required><?= htmlspecialchars($form['chief_complaint']) ?></textarea>
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold" for="address">Address</label>
+                            <input id="address" type="text" name="address" class="form-control"
+                                   value="<?= htmlspecialchars($form['address']) ?>">
                         </div>
 
                         <div class="col-md-6">
-                            <label class="form-label" for="diagnosis">Diagnosis</label>
-                            <input id="diagnosis" type="text" name="diagnosis" class="form-control" value="<?= htmlspecialchars($form['diagnosis']) ?>">
+                            <label class="form-label fw-semibold" for="complaint">Chief Complaint / Symptoms</label>
+                            <input id="complaint" type="text" name="complaint" class="form-control"
+                                   value="<?= htmlspecialchars($form['complaint']) ?>">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label" for="allergies">Known Allergies</label>
-                            <input id="allergies" type="text" name="allergies" class="form-control" value="<?= htmlspecialchars($form['allergies']) ?>">
+                            <label class="form-label fw-semibold" for="diagnosis">Diagnosis *</label>
+                            <input id="diagnosis" type="text" name="diagnosis" class="form-control"
+                                   value="<?= htmlspecialchars($form['diagnosis']) ?>" required>
                         </div>
 
-                        <div class="col-12">
-                            <label class="form-label" for="medications">Medications / Prescription</label>
-                            <textarea id="medications" name="medications" rows="3" class="form-control"><?= htmlspecialchars($form['medications']) ?></textarea>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold" for="allergies">Known Allergies</label>
+                            <input id="allergies" type="text" name="allergies" class="form-control"
+                                   value="<?= htmlspecialchars($form['allergies']) ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold" for="medications">Prescriptions / Active Medications</label>
+                            <textarea id="medications" name="medications" rows="3" class="form-control"
+                                      placeholder="One medication per line"><?= htmlspecialchars($form['medications']) ?></textarea>
                         </div>
 
-                        <div class="col-12">
-                            <label class="form-label" for="notes">Clinical Notes &amp; Observations</label>
-                            <textarea id="notes" name="notes" rows="3" class="form-control"
-                                      placeholder="Additional objective findings, exam notes, or follow-up instructions..."><?= htmlspecialchars($form['notes']) ?></textarea>
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold" for="notes">Clinical Notes</label>
+                            <textarea id="notes" name="notes" rows="3" class="form-control"><?= htmlspecialchars($form['notes']) ?></textarea>
                         </div>
                     </div>
 
                     <div class="mt-4 d-flex gap-2">
-                        <button type="submit" class="btn btn-success">Save &amp; Assign to Me</button>
+                        <button type="submit" class="btn btn-success">Save Clinical Record</button>
                         <a href="patients.php" class="btn btn-outline-secondary">Cancel</a>
                     </div>
                 </form>
@@ -350,16 +365,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
     </div>
 
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const admissionDateInput = document.getElementById('admission_date');
-            if (admissionDateInput && admissionDateInput.dataset.systemDate) {
-                admissionDateInput.value = admissionDateInput.dataset.systemDate;
-                admissionDateInput.min = admissionDateInput.dataset.systemDate;
-                admissionDateInput.max = admissionDateInput.dataset.systemDate;
-            }
-        });
-    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <?php dg_render_modal(); ?>
 </body>
