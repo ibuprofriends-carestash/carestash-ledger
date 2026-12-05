@@ -1,7 +1,12 @@
-<div class="mb-3">
+<div class="d-flex flex-wrap gap-2 mb-3">
     <a class="btn btn-sm btn-outline-secondary" href="<?= htmlspecialchars($documentBackUrl) ?>">
         <i class="bi bi-arrow-left" aria-hidden="true"></i> <?= htmlspecialchars($documentBackLabel) ?>
     </a>
+    <?php if (!empty($documentChartUrl)): ?>
+        <a class="btn btn-sm btn-outline-secondary" href="<?= htmlspecialchars($documentChartUrl) ?>">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Patient Chart
+        </a>
+    <?php endif; ?>
 </div>
 <?php if ($documentCreateFlash): ?>
     <div class="alert alert-success border-0 shadow-sm" role="status"><?= htmlspecialchars($documentCreateFlash) ?></div>
@@ -44,7 +49,9 @@
                     <div class="mb-3">
                         <label class="form-label fw-semibold" for="document-file">Upload a File</label>
                         <input class="form-control" name="document" id="document-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" aria-describedby="document-file-help">
-                        <p id="document-file-help" class="form-text text-muted mb-0">PDF, PNG, JPEG or plain text, up to 2 MiB.</p>
+                        <p id="document-file-help" class="form-text text-muted mb-0">
+                            PDF, PNG, JPEG or plain text, up to <?= htmlspecialchars($documentForm['limit_label']) ?>.
+                        </p>
                     </div>
                     <div>
                         <label class="form-label fw-semibold" for="document-note">Document Text</label>

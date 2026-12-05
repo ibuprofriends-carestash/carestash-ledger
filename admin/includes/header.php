@@ -31,6 +31,9 @@ $currentPage = basename($_SERVER['PHP_SELF']);
     <link href="../assets/css/admin-sidebar.css"
           rel="stylesheet">
 
+    <link href="../assets/css/portal-unified.css"
+          rel="stylesheet">
+
     <script src="../assets/js/medical-theme.js"
             defer></script>
 

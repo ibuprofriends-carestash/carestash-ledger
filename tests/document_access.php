@@ -15,7 +15,7 @@ function expectAccess($condition, string $message): void
     if (!$condition) { throw new RuntimeException($message); }
     echo "PASS $message\n";
 }
-foreach ([1=>'Doctor', 2=>'User', 3=>'Doctor', 4=>'Admin', 5=>'User'] as $id=>$role) {
+foreach ([1=>'Doctor', 2=>'User', 3=>'Doctor', 4=>'Admin', 5=>'User', 6=>'User'] as $id=>$role) {
     $db->prepare("INSERT INTO users (id, full_name,email,username,password,role,status)
         VALUES (?, 'QA',?,?, 'fixture',?, 'Active')")->execute([$id,"qa$id@example.test","qa$id",$role]);
 }
@@ -39,21 +39,45 @@ expectAccess($listedIds(1) === [$first, $third] && $listedIds(1, 2) === [$third]
     'Patient filters keep same-name patients separate and exclude documents assigned to another doctor.');
 expectAccess($listedIds(2, 1) === [$second, $first] && $listedIds(2, 2) === [],
     'A patient cannot list another patient’s documents.');
-changeDocumentViewer($db,1,$first,'grant','qa5@example.test');
-changeDocumentViewer($db,1,$first,'grant','qa5@example.test');
-expectAccess($read(5,$first) && !$read(5,$second), 'A repeated grant applies to one document.');
-expectAccess($listedIds(5, 1) === [$first] && $listedIds(5, 2) === [$third],
-    'A shared document appears alongside the viewer’s own patient group with the same access rules.');
+changeDocumentViewer($db, 1, $first, 'grant', 'qa4@example.test');
+changeDocumentViewer($db, 1, $first, 'grant', 'qa4@example.test');
+expectAccess($listedIds(4) === [$first], 'A repeated grant applies to one document.');
 try {
-    changeDocumentViewer($db,5,$first,'grant','qa4@example.test');
+    changeDocumentViewer($db, 4, $first, 'grant', 'qa3@example.test');
     throw new RuntimeException('Unexpected permission change');
-} catch (DomainException $e) { expectAccess(!$read(4,$first), 'A viewer cannot delegate access.'); }
-$db->exec("UPDATE users SET status='Inactive' WHERE id=5");
-expectAccess(!$read(5,$first), 'A disabled recipient loses access.');
-$db->exec("UPDATE users SET status='Active' WHERE id=5");
-changeDocumentViewer($db,1,$first,'revoke','5');
-expectAccess(!$read(5,$first) && $read(1,$first) && $read(2,$first), 'Revocation preserves default viewers.');
+} catch (DomainException $e) {
+    expectAccess(!$read(3, $first), 'A viewer cannot delegate access.');
+}
+$db->exec("UPDATE users SET status='Inactive' WHERE id=4");
+expectAccess(!$read(4, $first), 'A disabled recipient loses access.');
+$db->exec("UPDATE users SET status='Active' WHERE id=4");
+changeDocumentViewer($db, 1, $first, 'revoke', '4');
+expectAccess(!$read(4, $first) && $read(1, $first) && $read(2, $first), 'Revocation preserves default viewers.');
+
+foreach ([5, 6] as $patientAccount) {
+    try {
+        changeDocumentViewer($db, 1, $first, 'grant', "qa$patientAccount@example.test");
+        throw new RuntimeException('Patient account received a new grant');
+    } catch (DomainException $e) {
+        expectAccess(!$read($patientAccount, $first), 'Patient accounts cannot receive document grants.');
+    }
+}
+$legacyGrant = $db->prepare('INSERT INTO medical_document_viewers (document_id, user_id) VALUES (?, ?)');
+$legacyGrant->execute([$first, 5]);
+$legacyGrant->execute([$first, 6]);
+expectAccess($listedIds(5) === [$third] && $listedIds(5, 1) === [] && !visibleDocuments($db, 5, $first, true),
+    'A linked patient can list and open only documents from their own chart, even with an older grant.');
+expectAccess($listedIds(6) === [] && !visibleDocuments($db, 6, $first, true),
+    'An unlinked patient account cannot use an older grant.');
+$binary = "\x00\xff\x1a\r\n'\\";
+$db->beginTransaction();
+$binaryDocument = storeMedicalDocument($db, 1, 1, 'Binary upload', 'image/png', $binary);
+$db->commit();
+$binaryRead = visibleDocuments($db, 2, $binaryDocument, true)[0];
+expectAccess($binaryRead['contents'] === $binary && $binaryRead['digest'] === hash('sha256', $binary),
+    'Binary downloads preserve the exact stored bytes and fingerprint.');
 $db->exec('DELETE FROM patient_doctors WHERE doctor_user_id=1');
 expectAccess(!$read(1,$first), 'Removing the clinical assignment ends owner access.');
 $db->exec('DELETE FROM patient_accounts WHERE user_id=2');
-expectAccess(!$read(2,$first), 'A removed patient link no longer authorizes reads.');
+$legacyGrant->execute([$first, 2]);
+expectAccess(!$read(2,$first), 'A removed patient link ends access even with an older grant.');

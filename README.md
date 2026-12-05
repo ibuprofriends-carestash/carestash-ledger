@@ -108,9 +108,9 @@ This covers the **admin** side. Natural next additions:
 
 ## US-07 Medical Document Access
 
-Doctors use **Medical Documents** in the Doctor Portal to upload a PDF, PNG, JPEG or plain-text file up to 2 MiB, or write a document. Staff use **Document status → Create or upload a private medical document** and select an active doctor assigned to the patient. The staff chart also saves private, printable copies of new laboratory requests and medical certificate drafts.
+Doctors use **Medical Documents** in the Doctor Portal to upload a PDF, PNG, JPEG or plain-text file up to 2 MiB, or write a document. Staff can create or upload a private document from **Document status** or use **Add Medical Document** in a patient chart. Staff select an active doctor assigned to the patient. The staff chart also saves private, printable copies of new laboratory requests and medical certificate drafts.
 
-The linked patient and the designated doctor can open and download the document from their portals while their link or assignment is active. The designated doctor can grant access to another active CareStash account by email and revoke that grant on the document page. Revocation takes effect on the next request. Documents shared with a patient account appear in **Medical Documents** even before the clinic links that account to a patient chart.
+The Patient Portal lists only the documents attached to the signed-in patient's linked chart. The linked patient and the designated doctor can open and download the document while their link or assignment is active. The designated doctor can grant another active CareStash doctor or administrator account access by email and revoke that grant on the document page. Revocation takes effect on the next request.
 
 ### Installation and upgrade
 
@@ -118,6 +118,8 @@ The linked patient and the designated doctor can open and download the document 
 2. Import `database/record_access.sql`. This migration is safe to rerun.
 3. Restart the Express blockchain service with the updated code. PHP uses the existing private token path or the `CARESTASH_BLOCKCHAIN_TOKEN_FILE` environment variable. If using a different loopback port, set `CARESTASH_BLOCKCHAIN_PORT` for both PHP and Express.
 4. Run `php scripts/import_clinical_documents.php` to make existing laboratory requests and certificates available to their linked patients. Reruns skip records already imported. After confirming the responsible doctor's account, use `php scripts/import_clinical_documents.php lab SOURCE_ID DOCTOR_USER_ID` or replace `lab` with `certificate` to assign an imported document. Older fingerprint-only entries do not contain copies to import.
+
+The upload form shows the limit supported by the current MySQL connection, capped at 2 MiB. To support the full 2 MiB, configure `max_allowed_packet` to at least 4 MiB, PHP `upload_max_filesize` to at least 2 MiB, and PHP `post_max_size` to at least 4 MiB.
 
 MySQL stores document contents and viewer permissions. Ethereum stores the SHA-256 fingerprint. Documents remain available to authorized accounts while fingerprint confirmation is pending. The designated doctor can retry from the document page. The **Revoke document** action in Document status changes blockchain validity. Viewer grants and revocations are managed separately from the document page.
 

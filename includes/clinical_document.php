@@ -22,12 +22,29 @@ function clinicalDocumentSnapshot(PDO $db, string $kind, int $sourceId): array
         $patient = $certificate['patient_id'];
         $title = 'Medical Certificate Draft #' . $sourceId;
     } else { throw new InvalidArgumentException('Unknown document type.'); }
+    static $styles = null;
+    $styles ??= file_get_contents(__DIR__ . '/document_templates/sheet.css');
+    if ($styles === false) {
+        throw new RuntimeException('Document styles are unavailable.');
+    }
     ob_start();
     include __DIR__ . '/document_templates/' . $kind . '.php';
     $article = ob_get_clean();
-    $bytes = '<!doctype html><html lang="en"><meta charset="utf-8"><title>' . $title . '</title>'
-        . '<style>body{font:16px/1.5 sans-serif;max-width:52rem;margin:2rem auto;padding:1rem}.draft-notice{border:1px solid;padding:.7rem}h2{font-size:1.2em}</style>'
-        . '<body>' . $article . '</body></html>';
+    $safeTitle = htmlspecialchars($title);
+    $bytes = <<<HTML
+    <!doctype html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>$safeTitle</title>
+        <style>$styles</style>
+    </head>
+    <body>
+    $article
+    </body>
+    </html>
+    HTML;
     return [(int)$patient, $title, $bytes];
 }
 

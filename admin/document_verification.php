@@ -971,7 +971,7 @@ include __DIR__ . '/includes/header.php';
 
 </style>
 
-<main class="blockchain-workspace">
+<main class="blockchain-workspace medical-documents">
 
     <!-- PAGE HEADING -->
 

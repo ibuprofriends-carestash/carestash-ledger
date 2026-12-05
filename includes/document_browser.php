@@ -16,6 +16,7 @@ function loadDocumentPage(PDO $db, array $actor, string $pageUrl): array
 
     $ready = medicalDocumentsAvailable($db);
     $userId = (int)$actor['id'];
+    $patientAccount = in_array($actor['role'], ['Patient', 'User'], true);
     $documents = $ready ? visibleDocuments($db, $userId, $id, false, $patient) : [];
     if (($id !== null || $patient !== null) && !$documents) {
         http_response_code(404);
@@ -61,14 +62,16 @@ function loadDocumentPage(PDO $db, array $actor, string $pageUrl): array
 
     $viewers = [];
     if (!empty($document['can_manage'])) {
-        $q = $db->prepare('SELECT u.id, u.full_name, u.email FROM medical_document_viewers v
-            JOIN users u ON u.id = v.user_id WHERE v.document_id = ? ORDER BY u.full_name, u.id');
+        $q = $db->prepare("SELECT u.id, u.full_name, u.email,
+            (u.status = 'Active' AND u.role IN ('Doctor','Admin')) AS grant_active
+            FROM medical_document_viewers v JOIN users u ON u.id = v.user_id
+            WHERE v.document_id = ? ORDER BY u.full_name, u.id");
         $q->execute([$id]);
         $viewers = $q->fetchAll();
     }
 
     $groups = [];
-    if (!$document && $patient === null) {
+    if (!$patientAccount && !$document && $patient === null) {
         foreach ($documents as $item) {
             $patientId = (int)$item['patient_id'];
             $groups[$patientId] ??= ['name' => $item['patient_name'], 'count' => 0];
@@ -82,6 +85,7 @@ function loadDocumentPage(PDO $db, array $actor, string $pageUrl): array
         'document' => $document,
         'documents' => $documents,
         'patient' => $patient,
+        'patient_account' => $patientAccount,
         'groups' => $groups,
         'viewers' => $viewers,
         'token' => $token,

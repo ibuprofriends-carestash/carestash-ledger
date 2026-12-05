@@ -45,7 +45,8 @@ function visibleDocuments(PDO $db, int $user, ?int $id = null, bool $withContent
             JOIN patients p ON p.id = d.patient_id
             WHERE ($doctor OR (u.role IN ('User','Patient') AND EXISTS
                 (SELECT 1 FROM patient_accounts a WHERE a.patient_id = d.patient_id AND a.user_id = u.id))
-                OR EXISTS (SELECT 1 FROM medical_document_viewers v WHERE v.document_id = d.id AND v.user_id = u.id))";
+                OR (u.role IN ('Doctor','Admin') AND EXISTS
+                    (SELECT 1 FROM medical_document_viewers v WHERE v.document_id = d.id AND v.user_id = u.id)))";
     $args = [$user];
     if ($id !== null) {
         $sql .= ' AND d.id = ?';
@@ -92,10 +93,25 @@ function storeMedicalDocument(PDO $db, int $patient, int $doctor, string $title,
     if (!$q->fetchColumn()) {
         throw new DomainException('Select an active doctor assigned to this patient.');
     }
-    $q = $db->prepare('INSERT INTO medical_documents
-        (patient_id, doctor_user_id, title, media_type, contents, digest, source_type, source_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    $q->execute([$patient, $doctor, $title, $type, $bytes, hash('sha256', $bytes), $source, $sourceId]);
+    // Send the bytes as a bound binary value so SQL escaping does not inflate the packet.
+    $emulatePrepares = (bool)$db->getAttribute(PDO::ATTR_EMULATE_PREPARES);
+    $db->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+    try {
+        $q = $db->prepare('INSERT INTO medical_documents
+            (patient_id, doctor_user_id, title, media_type, contents, digest, source_type, source_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $q->bindValue(1, $patient, PDO::PARAM_INT);
+        $q->bindValue(2, $doctor, PDO::PARAM_INT);
+        $q->bindValue(3, $title);
+        $q->bindValue(4, $type);
+        $q->bindValue(5, $bytes, PDO::PARAM_LOB);
+        $q->bindValue(6, hash('sha256', $bytes));
+        $q->bindValue(7, $source, $source === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+        $q->bindValue(8, $sourceId, $sourceId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $q->execute();
+    } finally {
+        $db->setAttribute(PDO::ATTR_EMULATE_PREPARES, $emulatePrepares);
+    }
     return (int)$db->lastInsertId();
 }
 
@@ -159,19 +175,17 @@ function changeDocumentViewer(PDO $db, int $actor, int $document, string $action
 {
     $db->beginTransaction();
     try {
-        $q = $db->prepare("SELECT d.patient_id FROM medical_documents d JOIN users u ON u.id = ?
+        $q = $db->prepare("SELECT d.id FROM medical_documents d JOIN users u ON u.id = ?
             WHERE u.status = 'Active' AND d.id = ? AND " . documentDoctorCondition() . ' FOR UPDATE');
         $q->execute([$actor, $document]);
-        $patient = $q->fetchColumn();
-        if (!$patient) { throw new DomainException('This document is unavailable.'); }
+        if (!$q->fetchColumn()) { throw new DomainException('This document is unavailable.'); }
         if ($action === 'grant') {
-            $q = $db->prepare("SELECT id FROM users WHERE email = ? AND status = 'Active' FOR UPDATE");
+            $q = $db->prepare("SELECT id FROM users
+                WHERE email = ? AND status = 'Active' AND role IN ('Doctor','Admin') FOR UPDATE");
             $q->execute([$recipient]);
             $viewer = (int)$q->fetchColumn();
-            if (!$viewer) { throw new DomainException('Enter the email of an active CareStash account.'); }
-            $q = $db->prepare('SELECT 1 FROM patient_accounts WHERE patient_id = ? AND user_id = ?');
-            $q->execute([$patient, $viewer]);
-            if ($viewer === $actor || $q->fetchColumn()) {
+            if (!$viewer) { throw new DomainException('Enter the email of an active CareStash doctor or administrator account.'); }
+            if ($viewer === $actor) {
                 throw new DomainException('This account already has access by default.');
             }
             $db->prepare('INSERT INTO medical_document_viewers (document_id,user_id) VALUES (?,?)

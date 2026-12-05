@@ -17,6 +17,9 @@ if ($creatingDocument) {
     $documentForm = loadDocumentCreation($pdo, (int)$documentActor['id']);
     $documentBackUrl = 'documents.php';
     $documentBackLabel = 'Medical Documents';
+    $documentChartUrl = $documentForm['context_patient_id'] === null
+        ? null
+        : 'patient_view.php?id=' . $documentForm['context_patient_id'];
     $documentCreateFlash = '';
 } else {
     $documentPage = loadDocumentPage($pdo, $documentActor, $documentPageUrl);

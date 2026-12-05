@@ -1,21 +1,22 @@
 <?php
 $selectedDocument = $documentPage['document'];
 $selectedPatient = $documentPage['patient'];
+$patientAccount = $documentPage['patient_account'];
 $documentRows = $documentPage['documents'];
 $patientGroups = $documentPage['groups'];
 $documentListUrl = rtrim($documentPageUrl, '?&');
 $formToken = htmlspecialchars($documentPage['token']);
-$showPatientGroups = $selectedPatient === null;
+$showPatientGroups = !$patientAccount && $selectedPatient === null;
 $pageTitle = $selectedDocument['title']
-    ?? ($showPatientGroups ? 'Medical Documents' : $documentRows[0]['patient_name']);
+    ?? ($selectedPatient !== null && !$patientAccount ? $documentRows[0]['patient_name'] : 'Medical Documents');
 ?>
-<?php if ($selectedDocument || $selectedPatient !== null): ?>
-    <?php $backUrl = $selectedDocument
+<?php if ($selectedDocument || (!$patientAccount && $selectedPatient !== null)): ?>
+    <?php $backUrl = $selectedDocument && !$patientAccount
         ? $documentPageUrl . 'patient=' . (int)$selectedDocument['patient_id']
         : $documentListUrl; ?>
     <a class="btn btn-sm btn-outline-secondary mb-3" href="<?= htmlspecialchars($backUrl) ?>">
         <i class="bi bi-arrow-left" aria-hidden="true"></i>
-        <?= $selectedDocument ? 'Patient documents' : 'All documents' ?>
+        <?= $patientAccount ? 'Back to Medical Documents' : ($selectedDocument ? 'Patient documents' : 'All documents') ?>
     </a>
 <?php endif; ?>
 
@@ -24,7 +25,7 @@ $pageTitle = $selectedDocument['title']
     <?php if ($selectedDocument): ?>
         <?php $documentId = (int)$selectedDocument['id']; ?>
         <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-sm btn-success" href="../documents.php?id=<?= $documentId ?>&amp;open=1">
+            <a class="btn btn-sm btn-success" href="../documents.php?id=<?= $documentId ?>&amp;view=1">
                 <i class="bi bi-file-earmark-text" aria-hidden="true"></i> Open Document
             </a>
             <a class="btn btn-sm btn-outline-secondary" href="../documents.php?id=<?= $documentId ?>&amp;download=1">
@@ -102,7 +103,12 @@ $pageTitle = $selectedDocument['title']
                                         <?php foreach ($documentPage['viewers'] as $viewer): ?>
                                             <tr>
                                                 <td class="text-break">
-                                                    <div class="fw-semibold"><?= htmlspecialchars($viewer['full_name']) ?></div>
+                                                    <div class="fw-semibold">
+                                                        <?= htmlspecialchars($viewer['full_name']) ?>
+                                                        <?php if (!$viewer['grant_active']): ?>
+                                                            <span class="badge text-bg-secondary">Inactive grant</span>
+                                                        <?php endif; ?>
+                                                    </div>
                                                     <div class="small text-muted"><?= htmlspecialchars($viewer['email']) ?></div>
                                                 </td>
                                                 <td class="text-end">
@@ -124,7 +130,7 @@ $pageTitle = $selectedDocument['title']
                         <form method="post" class="row g-2 align-items-end">
                             <input type="hidden" name="csrf_token" value="<?= $formToken ?>">
                             <div class="col-sm">
-                                <label for="document-recipient" class="form-label small fw-semibold mb-1">CareStash Account Email</label>
+                                <label for="document-recipient" class="form-label small fw-semibold mb-1">Doctor or Administrator Email</label>
                                 <input type="email" id="document-recipient" name="recipient" class="form-control" maxlength="254" required>
                             </div>
                             <div class="col-sm-auto d-grid">
@@ -163,22 +169,25 @@ $pageTitle = $selectedDocument['title']
                 <table class="table table-hover align-middle small mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th scope="col" class="ps-4"><?= $showPatientGroups ? 'Patient' : 'Document Title' ?></th>
-                            <th scope="col"><?= $showPatientGroups ? 'Documents' : 'Saved' ?></th>
-                            <th scope="col" class="text-end pe-4">Action</th>
+                            <th scope="col" class="ps-3 ps-sm-4"><?= $showPatientGroups ? 'Patient' : 'Document Title' ?></th>
+                            <th scope="col" class="d-none d-sm-table-cell"><?= $showPatientGroups ? 'Documents' : 'Saved' ?></th>
+                            <th scope="col" class="document-table-action text-end pe-3 pe-sm-4">Action</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ($showPatientGroups): ?>
                             <?php foreach ($patientGroups as $groupId => $group): ?>
                                 <tr data-search-text="<?= htmlspecialchars($group['name']) ?> Patient #<?= $groupId ?>">
-                                    <td class="ps-4">
-                                        <div class="fw-semibold text-break"><?= htmlspecialchars($group['name']) ?></div>
+                                    <td class="ps-3 ps-sm-4 text-break">
+                                        <div class="fw-semibold"><?= htmlspecialchars($group['name']) ?></div>
                                         <div class="small text-muted">Patient #<?= $groupId ?></div>
+                                        <div class="d-sm-none small text-muted">
+                                            <?= $group['count'] ?> <?= $group['count'] === 1 ? 'document' : 'documents' ?>
+                                        </div>
                                     </td>
-                                    <td><?= $group['count'] ?></td>
-                                    <td class="text-end pe-4">
-                                        <a class="btn btn-sm btn-outline-success text-nowrap" href="<?= htmlspecialchars($documentPageUrl . 'patient=' . $groupId) ?>"
+                                    <td class="d-none d-sm-table-cell"><?= $group['count'] ?></td>
+                                    <td class="text-end pe-3 pe-sm-4">
+                                        <a class="btn btn-sm btn-outline-success" href="<?= htmlspecialchars($documentPageUrl . 'patient=' . $groupId) ?>"
                                            aria-label="View documents for <?= htmlspecialchars($group['name']) ?>">View Documents</a>
                                     </td>
                                 </tr>
@@ -186,10 +195,13 @@ $pageTitle = $selectedDocument['title']
                         <?php else: ?>
                             <?php foreach ($documentRows as $item): ?>
                                 <tr data-search-text="<?= htmlspecialchars($item['title']) ?>">
-                                    <td class="ps-4 fw-semibold text-break"><?= htmlspecialchars($item['title']) ?></td>
-                                    <td class="text-nowrap"><?= htmlspecialchars($item['created_at']) ?></td>
-                                    <td class="text-end pe-4">
-                                        <a class="btn btn-sm btn-outline-success text-nowrap" href="<?= htmlspecialchars($documentPageUrl . 'id=' . (int)$item['id']) ?>"
+                                    <td class="ps-3 ps-sm-4 text-break">
+                                        <div class="fw-semibold"><?= htmlspecialchars($item['title']) ?></div>
+                                        <div class="d-sm-none small text-muted"><?= htmlspecialchars($item['created_at']) ?></div>
+                                    </td>
+                                    <td class="d-none d-sm-table-cell text-nowrap"><?= htmlspecialchars($item['created_at']) ?></td>
+                                    <td class="text-end pe-3 pe-sm-4">
+                                        <a class="btn btn-sm btn-outline-success" href="<?= htmlspecialchars($documentPageUrl . 'id=' . (int)$item['id']) ?>"
                                            aria-label="View details for <?= htmlspecialchars($item['title']) ?>">View Details</a>
                                     </td>
                                 </tr>

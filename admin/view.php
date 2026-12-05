@@ -176,6 +176,15 @@ include __DIR__ . '/includes/header.php';
                     Mark Invalid
                 </a>
 
+                <?php if ($documentDoctors && medicalDocumentsAvailable($pdo)): ?>
+                    <div class="medical-documents">
+                        <a href="document_create.php?patient=<?= (int)$p['id'] ?>"
+                           class="btn btn-outline-success">
+                            Add Medical Document
+                        </a>
+                    </div>
+                <?php endif; ?>
+
             <?php endif; ?>
 
             <a href="dashboard.php"
@@ -338,7 +347,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Laboratory requests -->
 
-<section id="lab-requests" class="mt-4">
+<section id="lab-requests" class="medical-documents mt-4">
 
     <h2 class="h5 section-heading">
         Laboratory requests
@@ -615,7 +624,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Medical certificates -->
 
-<section id="certificates" class="mt-4">
+<section id="certificates" class="medical-documents mt-4">
 
     <h2 class="h5 section-heading">
         Medical certificates

@@ -40,6 +40,7 @@ if ($role === 'doctor') {
         ['doctors/index.php', 'bi-grid', 'Dashboard & Calendar'],
         ['doctors/patients.php', 'bi-people', 'My Patients'],
         ['doctors/log_record.php', 'bi-clipboard-plus', 'Log Clinical Record'],
+        ['doctors/documents.php', 'bi-folder2-open', 'Medical Documents'],
     ];
 } elseif ($role === 'admin') {
     $dashboardLink = 'admin/dashboard.php';
@@ -51,6 +52,7 @@ if ($role === 'doctor') {
     $links = [
         ['patients/index.php?tab=overview', 'bi-grid', 'Overview'],
         ['patients/index.php?tab=records', 'bi-file-earmark-medical', 'Medical Records'],
+        ['patients/index.php?tab=documents', 'bi-folder2-open', 'Medical Documents'],
         ['patients/index.php?tab=prescriptions', 'bi-capsule', 'Prescriptions'],
         ['patients/index.php?tab=appointments', 'bi-calendar3', 'Appointments'],
     ];
