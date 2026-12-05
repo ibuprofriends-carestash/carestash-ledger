@@ -29,6 +29,23 @@ function bcEscape($value): string
     );
 }
 
+function bcDisplayDocumentStatus(array $document): string
+{
+    if (($document['status'] ?? '') === 'Revoked') {
+        return 'Revoked';
+    }
+
+    if (!empty($document['expires_at'])) {
+        $expiresAt = strtotime((string)$document['expires_at']);
+
+        if ($expiresAt !== false && $expiresAt <= time()) {
+            return 'Expired';
+        }
+    }
+
+    return 'Valid';
+}
+
 // ========================================
 // CSRF PROTECTION
 // ========================================
@@ -450,6 +467,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $verification['localDocument'] =
                     $localDocument ?: null;
+
+                if ($localDocument) {
+                    $verifiedStatus =
+                        (string)($verification['status'] ?? '');
+
+                    if (in_array(
+                        $verifiedStatus,
+                        ['Valid', 'Expired', 'Revoked'],
+                        true
+                    )) {
+                        $sync = $pdo->prepare("
+                            UPDATE blockchain_documents
+                            SET status = ?
+                            WHERE id = ?
+                        ");
+
+                        $sync->execute([
+                            $verifiedStatus,
+                            (int)$localDocument['id']
+                        ]);
+
+                        $localDocument['status'] =
+                            $verifiedStatus;
+
+                        $verification['localDocument'] =
+                            $localDocument;
+                    }
+                }
 
                 try {
 
@@ -1415,6 +1460,38 @@ include __DIR__ . '/includes/header.php';
 
                                 </p>
 
+                                <?php if (
+                                    !empty($verification['expiresAt'])
+                                    && $verification['expiresAt'] !== '1970-01-01T00:00:00.000Z'
+                                ): ?>
+
+                                    <p>
+
+                                        Expiration:
+                                        <?= bcEscape(
+                                            $verification['expiresAt']
+                                        ) ?>
+
+                                    </p>
+
+                                <?php endif; ?>
+
+                                <?php if (
+                                    $status === 'Revoked'
+                                    && !empty($verification['revokedAt'])
+                                ): ?>
+
+                                    <p>
+
+                                        Revoked at:
+                                        <?= bcEscape(
+                                            $verification['revokedAt']
+                                        ) ?>
+
+                                    </p>
+
+                                <?php endif; ?>
+
                                 <p class="mb-0">
 
                                     Contract:
@@ -1506,7 +1583,7 @@ include __DIR__ . '/includes/header.php';
                         <th>SHA-256 hash</th>
                         <th>Transaction</th>
                         <th>Block</th>
-                        <th>Local status</th>
+                        <th>Document status</th>
                         <th>Action</th>
                     </tr>
 
@@ -1640,19 +1717,29 @@ include __DIR__ . '/includes/header.php';
 
                                     </span>
 
-                                <?php elseif ($document['status'] === 'Revoked'): ?>
-
-                                    <span class="badge bg-danger">
-
-                                        Revoked locally
-
-                                    </span>
-
                                 <?php else: ?>
 
-                                    <span class="badge bg-secondary">
+                                    <?php
+                                    $displayStatus =
+                                        bcDisplayDocumentStatus(
+                                            $document
+                                        );
 
-                                        Recorded
+                                    $statusClass =
+                                        $displayStatus === 'Valid'
+                                            ? 'bg-success'
+                                            : (
+                                                $displayStatus === 'Expired'
+                                                    ? 'bg-warning text-dark'
+                                                    : 'bg-danger'
+                                            );
+                                    ?>
+
+                                    <span class="badge <?= $statusClass ?>">
+
+                                        <?= bcEscape(
+                                            $displayStatus
+                                        ) ?>
 
                                     </span>
 
