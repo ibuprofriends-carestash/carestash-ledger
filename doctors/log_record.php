@@ -4,17 +4,25 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 date_default_timezone_set('Asia/Manila');
+
 $systemDate = date('Y-m-d');
 
-$role = strtolower(trim((string)($_SESSION['ROLE'] ?? '')));
-if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
+$role = strtolower(
+    trim((string)($_SESSION['ROLE'] ?? ''))
+);
+
+if (
+    !isset($_SESSION['USERID']) ||
+    ($role !== 'doctor' && $role !== 'admin')
+) {
     header('Location: ../index.php');
     exit();
 }
 
-require_once _DIR_ . '/../config/database.php';
-require_once _DIR_ . '/../includes/duplicate_guard.php';
-require_once _DIR_ . '/../includes/patient_link.php';
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
+require_once __DIR__ . '/includes/prescription_fields.php';
+require_once __DIR__ . '/../includes/patient_link.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -22,14 +30,42 @@ if (empty($_SESSION['csrf_token'])) {
 
 $doctorUserId = (int)$_SESSION['USERID'];
 $doctorUsername = (string)($_SESSION['USERNAME'] ?? 'Doctor');
-$doctorLabel = 'Dr. ' . $doctorUsername;
+$doctorLabel = preg_match('/^Dr\.?\s+/i', $doctorUsername) ? $doctorUsername : 'Dr. ' . $doctorUsername;
 $displayName = ucwords(strtolower(htmlspecialchars($doctorUsername)));
 
 $hasJunction = (bool)$pdo->query("SHOW TABLES LIKE 'patient_doctors'")->fetch();
 $hasVisitsTable = (bool)$pdo->query("SHOW TABLES LIKE 'patient_visits'")->fetch();
 $hasHistoryTable = (bool)$pdo->query("SHOW TABLES LIKE 'patient_history'")->fetch();
 
+header('Cache-Control: no-store');
+$mode = ($_GET['mode'] ?? '') === 'new' || $_SERVER['REQUEST_METHOD'] === 'POST' ? 'new' : 'existing';
+$search = trim((string)($_GET['search'] ?? ''));
+$selectedId = max(0, (int)($_GET['patient_id'] ?? 0));
+$assigned = [];
+$selectedPatient = null;
+$hasAccounts = carestashTableExists($pdo, 'patient_accounts');
+if ($mode === 'existing' && $hasJunction) {
+    $linkExpr = $hasAccounts
+        ? "EXISTS (SELECT 1 FROM patient_accounts pa INNER JOIN users u ON u.id = pa.user_id WHERE pa.patient_id = p.id AND u.status = 'Active' AND LOWER(TRIM(u.role)) IN ('user','patient'))"
+        : '0';
+    $base = "SELECT p.id, p.full_name, p.date_of_birth, p.allergies, {$linkExpr} AS account_linked
+             FROM patients p WHERE p.record_status = 'Valid'
+             AND EXISTS (SELECT 1 FROM patient_doctors pd WHERE pd.patient_id = p.id AND pd.doctor_user_id = ?)";
+    $like = '%' . $search . '%';
+    $stmt = $pdo->prepare($base . " AND (p.full_name LIKE ? OR CAST(p.id AS CHAR) LIKE ?) ORDER BY p.full_name, p.id LIMIT 100");
+    $stmt->execute([$doctorUserId, $like, $like]);
+    $assigned = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($selectedId > 0) {
+        $stmt = $pdo->prepare($base . ' AND p.id = ? LIMIT 1');
+        $stmt->execute([$doctorUserId, $selectedId]);
+        $selectedPatient = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+}
+
 $errors = [];
+if (!$hasJunction) {
+    $errors[] = 'Doctor assignment table is missing. Ask the administrator to apply the patient_doctors migration.';
+}
 $form = [
     'full_name'      => '',
     'date_of_birth'  => '',
@@ -41,7 +77,7 @@ $form = [
     'admission_date' => $systemDate,
     'complaint'      => '',
     'diagnosis'      => '',
-    'allergies'      => 'None',
+    'allergies'      => '',
     'medications'    => '',
     'notes'          => '',
 ];
@@ -61,8 +97,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['admission_date'] = trim((string)($_POST['admission_date'] ?? $systemDate));
         $form['complaint']      = trim((string)($_POST['complaint'] ?? ($_POST['chief_complaint'] ?? '')));
         $form['diagnosis']      = trim((string)($_POST['diagnosis'] ?? ''));
-        $form['allergies']      = trim((string)($_POST['allergies'] ?? 'None'));
-        $form['medications']    = trim((string)($_POST['medications'] ?? ''));
+        $form['allergies']      = trim((string)($_POST['allergies'] ?? ''));
+        try {
+            $form['medications'] = csRxFromPost($_POST, $form['diagnosis']);
+        } catch (InvalidArgumentException $e) {
+            $errors[] = $e->getMessage();
+        }
         $form['notes']          = trim((string)($_POST['notes'] ?? ''));
 
         if ($form['full_name'] === '') {
@@ -136,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $form['admission_date'],
                         $form['complaint'],
                         $form['diagnosis'],
-                        $form['allergies'] !== '' ? $form['allergies'] : 'None',
+                        $form['allergies'] !== '' ? $form['allergies'] : 'Unknown',
                         $form['medications'],
                         $notesToSave,
                         $doctorLabel,
@@ -158,7 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $form['address'] !== '' ? $form['address'] : null,
                         $form['admission_date'],
                         $form['diagnosis'],
-                        $form['allergies'] !== '' ? $form['allergies'] : 'None',
+                        $form['allergies'] !== '' ? $form['allergies'] : 'Unknown',
                         $form['medications'],
                         $notesToSave,
                         $doctorLabel,
@@ -175,11 +215,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $linkDoc->execute([$patientId, $doctorUserId]);
                 }
 
-                linkPatientToMatchingUserAccount($pdo, $patientId, [
-                    'full_name'      => $fullName,
-                    'email'          => $email,
-                    'contact_number' => $form['contact_number'],
-                ]);
 
                 if ($hasVisitsTable) {
                     $insVisit = $pdo->prepare("
@@ -225,9 +260,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: patient_view.php?id=' . $patientId);
                 exit();
             } catch (Throwable $e) {
-                $pdo->rollBack();
+                if ($pdo->inTransaction()) $pdo->rollBack();
                 dg_unlock_all($pdo);
-                throw $e;
+                error_log($e->getMessage());
+                $errors[] = 'Unable to save the clinical record.';
             }
         }
     }
@@ -241,21 +277,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <title>Log Clinical Record - Doctor Portal</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="../assets/css/medical.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/css/doctor-portal.css">
+    <link rel="stylesheet" href="../assets/css/portal-unified.css">
     <script src="../assets/js/medical-theme.js" defer></script>
 </head>
-<body class="bg-light">
-
-    <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
-        <div class="container">
-            <a class="navbar-brand fw-bold" href="index.php">CareStash Health | Doctor Portal</a>
-            <div class="d-flex align-items-center flex-wrap gap-2">
-                <span class="text-white me-2 small">Dr. <strong><?= $displayName ?></strong></span>
-                <a href="index.php" class="btn btn-outline-light btn-sm">Dashboard &amp; Calendar</a>
-                <a href="patients.php" class="btn btn-outline-light btn-sm">Patient Records</a>
-                <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
-            </div>
-        </div>
-    </nav>
+<body class="doctor-portal">
+<?php require __DIR__ . '/includes/sidebar.php'; ?>
+<main class="doctor-workspace">
+    <header class="doctor-topbar">Workspace / Log Clinical Record</header>
+    <div class="doctor-content">
 
     <div class="container pb-5">
         <div class="mb-3">
@@ -265,7 +296,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="card shadow-sm border-0">
             <div class="card-body p-4">
                 <h1 class="h4 text-success mb-1">Log Clinical Record</h1>
-                <p class="text-muted small mb-4">Create a new patient chart assigned to you and automatically link a matching patient account if one exists.</p>
+                <p class="text-muted small mb-4">Select an assigned patient or create a new chart for a first-time patient.</p>
 
                 <?php if (!empty($errors)): ?>
                     <div class="alert alert-danger border-0 shadow-sm">
@@ -277,7 +308,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 <?php endif; ?>
 
-                <form method="POST" action="log_record.php">
+                <div class="d-flex flex-wrap gap-2 mb-4">
+                    <a href="log_record.php" class="btn <?= $mode === 'existing' ? 'btn-success' : 'btn-outline-success' ?>">Existing patient</a>
+                    <a href="log_record.php?mode=new" class="btn <?= $mode === 'new' ? 'btn-success' : 'btn-outline-success' ?>">New patient</a>
+                </div>
+                <?php if ($mode === 'existing'): ?>
+                    <form method="GET" action="log_record.php" class="row g-2 mb-3">
+                        <div class="col-md-9">
+                            <label for="patient_search" class="form-label fw-semibold">Search assigned patients</label>
+                            <input id="patient_search" name="search" class="form-control" type="search" placeholder="Name or record ID" value="<?= htmlspecialchars($search) ?>">
+                        </div>
+                        <div class="col-md-3 align-self-end"><button class="btn btn-success w-100">Search</button></div>
+                    </form>
+                    <?php if ($assigned): ?>
+                        <form method="GET" action="log_record.php" class="row g-2 mb-4">
+                            <input type="hidden" name="search" value="<?= htmlspecialchars($search) ?>">
+                            <div class="col-md-9">
+                                <label for="patient_id" class="form-label fw-semibold">Select patient</label>
+                                <select id="patient_id" name="patient_id" class="form-select" required>
+                                    <option value="">Choose a patient...</option>
+                                    <?php foreach ($assigned as $row): ?>
+                                        <option value="<?= (int)$row['id'] ?>" <?= $selectedId === (int)$row['id'] ? 'selected' : '' ?>><?= htmlspecialchars($row['full_name']) ?> — #<?= (int)$row['id'] ?> — <?= $row['account_linked'] ? 'Account linked' : 'No active linked account' ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-3 align-self-end"><button class="btn btn-outline-success w-100">Select patient</button></div>
+                        </form>
+                        <p class="small text-muted">Up to 100 results. Narrow your search if needed.</p>
+                    <?php else: ?>
+                        <p class="text-muted">No valid assigned patients found. Ask the administrator to assign the appropriate patient record, or change your search.</p>
+                    <?php endif; ?>
+                    <?php if ($selectedId && !$selectedPatient): ?>
+                        <div class="alert alert-warning">This record is unavailable or not assigned to you.</div>
+                    <?php endif; ?>
+                    <?php if ($selectedPatient): ?>
+                        <div class="border rounded p-3 mb-4">
+                            <h2 class="h5 mb-2"><?= htmlspecialchars($selectedPatient['full_name']) ?></h2>
+                            <p class="mb-1">Record #<?= (int)$selectedPatient['id'] ?> · DOB: <?= htmlspecialchars((string)$selectedPatient['date_of_birth']) ?></p>
+                            <p class="mb-1"><?= $selectedPatient['account_linked'] ? 'Patient account linked' : 'Administrator must link the patient account for online access.' ?></p>
+                            <p class="mb-0">Recorded allergies: <?= htmlspecialchars((string)($selectedPatient['allergies'] ?: 'Not recorded')) ?></p>
+                        </div>
+                        <a class="btn btn-outline-success mb-3" href="patient_view.php?id=<?= (int)$selectedPatient['id'] ?>">Open full patient chart</a>
+                        <form method="POST" action="patient_view.php?id=<?= (int)$selectedPatient['id'] ?>">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                            <input type="hidden" name="action" value="log_visit">
+                            <input type="hidden" name="visit_date" value="<?= htmlspecialchars($systemDate) ?>">
+                            <h2 class="h5">Clinical information</h2>
+                            <div class="row g-3">
+                                <div class="col-md-6"><label for="visit_complaint" class="form-label">Chief complaint *</label><input id="visit_complaint" name="visit_complaint" class="form-control" required></div>
+                                <div class="col-md-6"><label for="visit_diagnosis" class="form-label">Diagnosis *</label><input id="visit_diagnosis" name="visit_diagnosis" class="form-control" required></div>
+                                <div class="col-12"><label for="visit_notes" class="form-label">Clinical notes</label><textarea id="visit_notes" name="visit_notes" class="form-control" rows="3"></textarea></div>
+                                <div class="col-12"><?php csRenderRxFields(); ?></div>
+                            </div>
+                            <button class="btn btn-success mt-4" type="submit" <?= !$hasVisitsTable ? 'disabled' : '' ?>>Save clinical record and prescriptions</button>
+                            <?php if (!$hasVisitsTable): ?><p class="text-danger mt-2">Patient visits table is missing. Ask your administrator to apply the existing migration.</p><?php endif; ?>
+                        </form>
+                    <?php endif; ?>
+                <?php else: ?>
+                <p class="text-muted">Create a new chart only when no record already exists. An administrator must approve the patient account link.</p>
+                <form method="POST" action="log_record.php?mode=new">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
 
                     <div class="row g-3">
@@ -289,7 +378,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div class="col-md-3">
                             <label class="form-label fw-semibold" for="date_of_birth">Date of Birth</label>
                             <input id="date_of_birth" type="date" name="date_of_birth" class="form-control"
-                                   value="<?= htmlspecialchars($form['date_of_birth']) ?>">
+                                   value="<?= htmlspecialchars($form['date_of_birth']) ?>" required>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-semibold" for="admission_date">Visit / Admission Date *</label>
@@ -316,11 +405,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <input id="contact_number" type="text" name="contact_number" class="form-control"
                                    value="<?= htmlspecialchars($form['contact_number']) ?>">
                         </div>
-                        <div class="col-md-3">
-                            <label class="form-label fw-semibold" for="email">Patient Email (for Account Match)</label>
-                            <input id="email" type="email" name="email" class="form-control"
-                                   value="<?= htmlspecialchars($form['email']) ?>">
-                        </div>
 
                         <div class="col-md-12">
                             <label class="form-label fw-semibold" for="address">Address</label>
@@ -344,11 +428,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <input id="allergies" type="text" name="allergies" class="form-control"
                                    value="<?= htmlspecialchars($form['allergies']) ?>">
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold" for="medications">Prescriptions / Active Medications</label>
-                            <textarea id="medications" name="medications" rows="3" class="form-control"
-                                      placeholder="One medication per line"><?= htmlspecialchars($form['medications']) ?></textarea>
-                        </div>
+                        <div class="col-12"><?php csRenderRxFields(is_array($_POST['rx'] ?? null) ? $_POST['rx'] : []); ?></div>
 
                         <div class="col-md-12">
                             <label class="form-label fw-semibold" for="notes">Clinical Notes</label>
@@ -361,11 +441,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <a href="patients.php" class="btn btn-outline-secondary">Cancel</a>
                     </div>
                 </form>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <?php dg_render_modal(); ?>
+    </div>
+</main>
 </body>
 </html>

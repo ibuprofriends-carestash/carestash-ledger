@@ -1,4 +1,7 @@
+
 <?php
+
+require_once __DIR__ . '/../includes/patient_link.php';
 
 class Patient
 {
@@ -9,105 +12,236 @@ class Patient
         $this->pdo = $pdo;
     }
 
+    // ========================================
+    // GET PATIENT ACCOUNT INFORMATION
+    // ========================================
+
     public function displayPatientInfo(int $uid): ?array
     {
         $stmt = $this->pdo->prepare("
-            SELECT id, username, email, role, status, created_at
+            SELECT
+                id,
+                username,
+                full_name,
+                email,
+                role,
+                status,
+                created_at
             FROM users
             WHERE id = :uid
+              AND status = 'Active'
             LIMIT 1
         ");
-        $stmt->execute([':uid' => $uid]);
+
+        $stmt->execute([
+            ':uid' => $uid
+        ]);
+
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $result ?: null;
     }
 
-    public function updatePatientInfo(int $uid, string $username, string $email): bool
-    {
+    // ========================================
+    // UPDATE PATIENT ACCOUNT INFORMATION
+    // ========================================
+
+    public function updatePatientInfo(
+        int $uid,
+        string $username,
+        string $email
+    ): bool {
+
         $stmt = $this->pdo->prepare("
             UPDATE users
-            SET username = :username, email = :email
+            SET username = :username,
+                email = :email
             WHERE id = :uid
+              AND status = 'Active'
         ");
 
         return $stmt->execute([
+
             ':uid' => $uid,
             ':username' => $username,
-            ':email' => $email,
+            ':email' => $email
+
         ]);
     }
 
-    public function changePassword(int $uid, string $newPassword): bool
-    {
-        $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
+    // ========================================
+    // CHANGE PASSWORD
+    // ========================================
+
+    public function changePassword(
+        int $uid,
+        string $newPassword
+    ): bool {
+
+        $hashedPassword = password_hash(
+            $newPassword,
+            PASSWORD_DEFAULT
+        );
+
         $stmt = $this->pdo->prepare("
             UPDATE users
             SET password = :password
             WHERE id = :uid
+              AND status = 'Active'
         ");
 
         return $stmt->execute([
+
             ':uid' => $uid,
-            ':password' => $hashedPassword,
+            ':password' => $hashedPassword
+
         ]);
     }
 
-    public function getLinkedClinicalRecord(int $uid): ?array
-    {
-        try {
-            $hasUserIdCol = (bool)$this->pdo->query("SHOW COLUMNS FROM patients LIKE 'user_id'")->fetch();
-            if ($hasUserIdCol) {
-                $stmt = $this->pdo->prepare("
-                    SELECT *
-                    FROM patients
-                    WHERE user_id = :uid AND record_status = 'Valid'
-                    ORDER BY id DESC
-                    LIMIT 1
-                ");
-                $stmt->execute([':uid' => $uid]);
-                $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                if ($row) {
-                    return $row;
-                }
-            }
+    // ========================================
+    // GET APPROVED LINKED CLINICAL RECORD
+    // ========================================
 
-            $hasPatientEmail = (bool)$this->pdo->query("SHOW COLUMNS FROM patients LIKE 'email'")->fetch();
-            if ($hasPatientEmail) {
-                $stmt = $this->pdo->prepare("
-                    SELECT p.*
-                    FROM patients p
-                    INNER JOIN users u ON LOWER(TRIM(p.email)) = LOWER(TRIM(u.email))
-                    WHERE u.id = :uid AND p.record_status = 'Valid'
-                    ORDER BY p.id DESC
-                    LIMIT 1
-                ");
-                $stmt->execute([':uid' => $uid]);
-                $row = $stmt->fetch(PDO::FETCH_ASSOC);
-                if ($row) {
-                    return $row;
-                }
-            }
-        } catch (Throwable $e) {
-            return null;
+    public function getLinkedClinicalRecord(
+        int $uid
+    ): ?array {
+
+        return resolvePatientRecordForUser(
+            $this->pdo,
+            $uid
+        );
+    }
+
+    // ========================================
+    // GET PATIENT PRESCRIPTIONS
+    // ========================================
+
+    public function getPrescriptions(
+        int $uid
+    ): array {
+
+        $patient = $this->getLinkedClinicalRecord(
+            $uid
+        );
+
+        if (!$patient) {
+            return [];
         }
 
-        return null;
+        if (
+            ($patient['record_status'] ?? '') !== 'Valid'
+        ) {
+            return [];
+        }
+
+        $rawMedications = (string)(
+            $patient['medications'] ?? ''
+        );
+
+        $diagnosis = (string)(
+            $patient['diagnosis'] ?? 'General'
+        );
+
+        $prescriptions = [];
+
+        $lines = preg_split(
+            '/\r\n|\r|\n/',
+            $rawMedications
+        ) ?: [];
+
+        foreach ($lines as $rawLine) {
+
+            $line = trim($rawLine);
+
+            if ($line === '') {
+                continue;
+            }
+
+            if (
+                preg_match(
+                    '/^\[Removed Medications/i',
+                    $line
+                )
+            ) {
+                continue;
+            }
+
+            $label = $diagnosis ?: 'General';
+
+            if (
+                preg_match(
+                    '/^\[([^\]]+)\]\s*(.+)$/',
+                    $line,
+                    $matches
+                )
+            ) {
+
+                $label = trim($matches[1]);
+                $line = trim($matches[2]);
+
+            }
+
+            $parts = preg_split(
+                '/\s*(?:—|–|\s-\s)\s*/u',
+                $line
+            ) ?: [$line];
+
+            $parts = array_map('trim', $parts);
+
+            $prescriptions[] = [
+
+                'label' => $label,
+
+                'medication' =>
+                    $parts[0] ?? '',
+
+                'dosage' =>
+                    $parts[1] ?? 'Not specified',
+
+                'intervals' =>
+                    $parts[2] ?? 'Not specified',
+
+                'duration' =>
+                    $parts[3] ?? 'Not specified',
+
+                'raw' => $rawLine
+
+            ];
+
+        }
+
+        return $prescriptions;
     }
+
+    // ========================================
+    // GET REGISTERED DOCTORS
+    // ========================================
 
     public function getDoctorsList(): array
     {
         try {
-            $hasDoctorsTable = (bool)$this->pdo->query("SHOW TABLES LIKE 'doctors'")->fetch();
-            if ($hasDoctorsTable) {
-                $stmt = $this->pdo->query("SELECT * FROM doctors ORDER BY id ASC");
-                return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
-            }
 
-            $stmt = $this->pdo->query("SELECT * FROM users WHERE role = 'Doctor' ORDER BY id ASC");
-            return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            $stmt = $this->pdo->query("
+                SELECT
+                    id,
+                    full_name,
+                    username
+                FROM users
+                WHERE role = 'Doctor'
+                  AND status = 'Active'
+                ORDER BY full_name ASC
+            ");
+
+            return $stmt
+                ? $stmt->fetchAll(PDO::FETCH_ASSOC)
+                : [];
+
         } catch (Throwable $e) {
+
+            error_log($e->getMessage());
+
             return [];
+
         }
     }
 }
