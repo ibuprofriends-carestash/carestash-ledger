@@ -741,6 +741,11 @@ $parsedActiveMeds = array_map(static fn(string $l) => parsePrescriptionRow($l, $
             </div>
 
             <div class="d-flex gap-2 flex-wrap">
+                <?php if (!$isInvalid && $role === 'doctor'): ?>
+                    <a class="btn btn-sm btn-outline-success" href="documents.php?create=1&amp;patient=<?= (int)$patient['id'] ?>">
+                        Add Medical Document
+                    </a>
+                <?php endif; ?>
                 <div class="btn-group">
                     <button type="button" class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
                         Export Patient Record

@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
 require_once __DIR__ . '/../includes/record_guard.php';
 require_once __DIR__ . '/../includes/duplicate_guard.php';
+require_once __DIR__ . '/../includes/clinical_document.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -92,6 +93,7 @@ try {
     ]);
 
     $requestId = (int)$pdo->lastInsertId();
+    $documentId = saveClinicalDocument($pdo, 'lab', $requestId, (int)($_POST['doctor_user_id'] ?? 0));
 
     // US-24: Record laboratory request activity.
     logActivity(
@@ -102,13 +104,15 @@ try {
     );
 
     $pdo->commit();
+    $confirmed = anchorMedicalDocument($pdo, $documentId);
 
     $_SESSION['flash'] = [
         'type' => 'success',
-        'message' => 'Laboratory request saved. Review it before printing.'
+        'message' => 'Private laboratory request saved. '
+            . ($confirmed ? 'Fingerprint confirmed on Ethereum.' : 'Fingerprint confirmation pending.')
     ];
 
-    header('Location: lab_request.php?id=' . $requestId);
+    header('Location: ' . $returnUrl, true, 303);
     exit;
 
 } catch (Throwable $e) {
@@ -121,7 +125,7 @@ try {
 
     $_SESSION['flash'] = [
         'type' => 'danger',
-        'message' => $e instanceof RecordValidityException
+        'message' => $e instanceof RecordValidityException || $e instanceof DomainException
             ? $e->getMessage()
             : 'Unable to create laboratory request.'
     ];

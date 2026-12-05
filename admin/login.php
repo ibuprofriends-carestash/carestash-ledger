@@ -43,7 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             )
         ) {
 
-            // Prevent session fixation.
+            // Start the staff login with a clean session.
+            $_SESSION = [];
             session_regenerate_id(true);
 
             $_SESSION['admin_id'] = $admin['id'];

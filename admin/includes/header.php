@@ -31,6 +31,9 @@ $currentPage = basename($_SERVER['PHP_SELF']);
     <link href="../assets/css/admin-sidebar.css"
           rel="stylesheet">
 
+    <link href="../assets/css/portal-unified.css"
+          rel="stylesheet">
+
     <script src="../assets/js/medical-theme.js"
             defer></script>
 
@@ -113,7 +116,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 <!-- DOCUMENT STATUS -->
 
                 <a href="document_verification.php"
-                   class="sidebar-link <?= $currentPage === 'document_verification.php' ? 'active' : '' ?>">
+                   class="sidebar-link <?= in_array($currentPage, ['document_verification.php', 'document_create.php'], true) ? 'active' : '' ?>">
 
                     <i class="bi bi-files"></i>
 

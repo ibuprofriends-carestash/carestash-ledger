@@ -750,6 +750,18 @@ html[data-theme="dark"] .form-control::placeholder {
     color: #95aaa3;
 }
 
+html[data-theme="dark"] .form-control[type="file"]::file-selector-button {
+    appearance: none;
+    background-color: #203b32;
+    border-color: #476056;
+    color: var(--medical-ink);
+    transition: none;
+}
+
+html[data-theme="dark"] .form-control[type="file"]:hover:not(:disabled):not([readonly])::file-selector-button {
+    background-color: #344840;
+}
+
 html[data-theme="dark"] .form-control:focus,
 html[data-theme="dark"] .form-select:focus {
     background-color: #172320;
@@ -802,6 +814,19 @@ html[data-theme="dark"] .btn-outline-secondary:hover {
     background-color: #344840;
     border-color: #a9bfba;
     color: #fff;
+}
+
+html[data-theme="dark"] .btn-outline-danger {
+    --bs-btn-color: #ffaaaa;
+    --bs-btn-border-color: #ffaaaa;
+    --bs-btn-hover-color: #ffd1cc;
+    --bs-btn-hover-bg: #442b2a;
+    --bs-btn-hover-border-color: #ffaaaa;
+    --bs-btn-active-color: #ffd1cc;
+    --bs-btn-active-bg: #442b2a;
+    --bs-btn-active-border-color: #ffaaaa;
+    --bs-btn-disabled-color: #ffaaaa;
+    --bs-btn-disabled-border-color: #ffaaaa;
 }
 
 html[data-theme="dark"] .badge.text-bg-light {
