@@ -1158,6 +1158,10 @@ include __DIR__ . '/includes/header.php';
 
                 </h2>
 
+                <a class="btn btn-outline-success mb-3" href="document_create.php">
+                    Create or upload a private medical document
+                </a>
+
                 <form method="POST">
 
                     <input type="hidden"
@@ -1226,8 +1230,7 @@ include __DIR__ . '/includes/header.php';
 
                         <small class="text-muted">
 
-                            The file is hashed locally
-                            in your browser.
+                            This form hashes the file in your browser and submits only its fingerprint.
 
                         </small>
 

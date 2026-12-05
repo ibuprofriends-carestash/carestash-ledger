@@ -104,5 +104,21 @@ health_records/
 This covers the **admin** side. Natural next additions:
 - A public/staff-facing section with more limited permissions
 - Pagination on the dashboard table for large record sets
-- File uploads (e.g. lab results, scanned documents) attached to a record
 - An audit log of who created/edited/deleted each record
+
+## US-07 Medical Document Access
+
+Doctors use **Medical Documents** in the Doctor Portal to upload a PDF, PNG, JPEG or plain-text file up to 2 MiB, or write a document. Staff use **Document status → Create or upload a private medical document** and select an active doctor assigned to the patient. The staff chart also saves private, printable copies of new laboratory requests and medical certificate drafts.
+
+The linked patient and the designated doctor can open and download the document from their portals while their link or assignment is active. The designated doctor can grant access to another active CareStash account by email and revoke that grant on the document page. Revocation takes effect on the next request. Documents shared with a patient account appear in **Medical Documents** even before the clinic links that account to a patient chart.
+
+### Installation and upgrade
+
+1. For a fresh install, import `database/health_records_db.sql`, then `database/document_verification_migration.sql` and `database/blockchain_migration.sql`. Existing installations can keep their verification tables and data.
+2. Import `database/record_access.sql`. This migration is safe to rerun.
+3. Restart the Express blockchain service with the updated code. PHP uses the existing private token path or the `CARESTASH_BLOCKCHAIN_TOKEN_FILE` environment variable. If using a different loopback port, set `CARESTASH_BLOCKCHAIN_PORT` for both PHP and Express.
+4. Run `php scripts/import_clinical_documents.php` to make existing laboratory requests and certificates available to their linked patients. Reruns skip records already imported. After confirming the responsible doctor's account, use `php scripts/import_clinical_documents.php lab SOURCE_ID DOCTOR_USER_ID` or replace `lab` with `certificate` to assign an imported document. Older fingerprint-only entries do not contain copies to import.
+
+MySQL stores document contents and viewer permissions. Ethereum stores the SHA-256 fingerprint. Documents remain available to authorized accounts while fingerprint confirmation is pending. The designated doctor can retry from the document page. The **Revoke document** action in Document status changes blockchain validity. Viewer grants and revocations are managed separately from the document page.
+
+Run `php tests/document_access.php` after the migration to verify permissions using temporary tables. Set `TEST_DB_DSN`, `TEST_DB_USER` and `TEST_DB_PASSWORD` for a separate test database.

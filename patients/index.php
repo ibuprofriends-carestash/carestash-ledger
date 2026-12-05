@@ -50,8 +50,20 @@ $displayName = ucwords(strtolower(htmlspecialchars($accountInfo['username'] ?? $
 $patientId = $clinicalRecord ? (int)$clinicalRecord['id'] : 0;
 
 $activeTab = strtolower(trim((string)($_GET['tab'] ?? 'overview')));
-if (!in_array($activeTab, ['overview', 'records', 'prescriptions', 'appointments'], true)) {
+if (!in_array($activeTab, ['overview', 'records', 'documents', 'prescriptions', 'appointments'], true)) {
     $activeTab = 'overview';
+}
+
+if ($activeTab === 'documents') {
+    require_once __DIR__ . '/../includes/document_browser.php';
+    $documentActor = documentAccount($pdo);
+    if (!$documentActor || !in_array($documentActor['role'], ['Patient', 'User'], true)) {
+        http_response_code(403);
+        exit('Sign in with an active patient account.');
+    }
+    $documentPageUrl = 'index.php?tab=documents&';
+    $documentCreateUrl = null;
+    $documentPage = loadDocumentPage($pdo, $documentActor, $documentPageUrl);
 }
 
 $hasVisitsTable = carestashTableExists($pdo, 'patient_visits');
@@ -162,6 +174,9 @@ if ($activeTab === 'appointments' && $clinicalRecord) {
     <link href="../assets/css/medical.css" rel="stylesheet">
     <link rel="stylesheet" href="../assets/css/portal-unified.css">
     <script src="../assets/js/medical-theme.js" defer></script>
+    <?php if ($activeTab === 'documents'): ?>
+        <script src="../assets/js/document-search.js" defer></script>
+    <?php endif; ?>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
 <style>
@@ -223,6 +238,7 @@ body.patient-portal { --pp-bg:#edf2f5; --pp-card:#fff; --pp-text:#203841; --pp-m
 $portalTabs = [
     'overview' => ['Overview', 'bi-grid'],
     'records' => ['Medical Records', 'bi-file-earmark-medical'],
+    'documents' => ['Medical Documents', 'bi-folder2-open'],
     'prescriptions' => ['Prescriptions', 'bi-capsule'],
     'appointments' => ['Appointments', 'bi-calendar3'],
 ];
@@ -251,6 +267,9 @@ $recordInvalid = $clinicalRecord && strcasecmp((string)($clinicalRecord['record_
     <main class="pp-main">
         <header class="pp-topbar"><span>Patient Portal <span class="mx-2">/</span> <strong><?= $portalTabs[$activeTab][0] ?></strong></span><span><i class="bi bi-shield-check" aria-hidden="true"></i> Patient workspace</span></header>
         <div class="pp-content">
+            <?php if ($activeTab === 'documents'): ?>
+                <?php require __DIR__ . '/../includes/document_list.php'; ?>
+            <?php else: ?>
             <section class="pp-hero">
                 <div><span class="pp-eyebrow">Your health workspace</span>
                 <h1><?= $activeTab === 'overview' ? 'Welcome back, ' . $displayName . '!' : $portalTabs[$activeTab][0] ?></h1>
@@ -289,7 +308,10 @@ $recordInvalid = $clinicalRecord && strcasecmp((string)($clinicalRecord['record_
                         <div class="card-body p-4">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                                 <h2 class="h5 text-success mb-0">My Medical Records</h2>
-                                <a href="index.php" class="btn btn-sm btn-outline-secondary">Back to Overview</a>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a href="index.php?tab=documents" class="btn btn-sm btn-outline-success">Medical Documents</a>
+                                    <a href="index.php" class="btn btn-sm btn-outline-secondary">Back to Overview</a>
+                                </div>
                             </div>
 
                             <dl class="row small mb-0">
@@ -430,6 +452,7 @@ $recordInvalid = $clinicalRecord && strcasecmp((string)($clinicalRecord['record_
                 </div>
             <?php endif; ?>
             </div>
+            <?php endif; ?>
             <footer class="pp-footer">CareStash Health &middot; Patient Portal</footer>
         </div>
     </main>

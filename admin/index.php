@@ -7,5 +7,6 @@
 		header("location:../index.php");
 		exit();
 	}
-	echo "Welcome ".$_SESSION["USERNAME"]."!";
+	echo "Welcome " . htmlspecialchars($_SESSION["USERNAME"]) . "!";
 ?>
+<p><a href="../documents.php">Medical documents shared with me</a></p>
