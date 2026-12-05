@@ -127,7 +127,7 @@ if ($hasDocAvailTable) {
 
 // Fetch appointments from `appointments` (starts_at, patient_id, status) for assigned patients
 $appointmentsByDate = [];
-if ($hasAppointmentsTable) {
+if ($hasAppointmentsTable && $hasJunction) {
     try {
         if ($hasJunction) {
             $aSql = "
@@ -141,17 +141,6 @@ if ($hasAppointmentsTable) {
             ";
             $aStmt = $pdo->prepare($aSql);
             $aStmt->execute([$doctorUserId, $monthStartDate, $monthEndDate]);
-        } else {
-            $aSql = "
-                SELECT a.id, a.patient_id, a.starts_at, a.appointment_type, a.status, p.full_name AS patient_name
-                FROM appointments a
-                LEFT JOIN patients p ON p.id = a.patient_id
-                WHERE DATE(a.starts_at) BETWEEN ? AND ?
-                  AND a.status != 'Cancelled'
-                ORDER BY a.starts_at ASC
-            ";
-            $aStmt = $pdo->prepare($aSql);
-            $aStmt->execute([$monthStartDate, $monthEndDate]);
         }
 
         foreach ($aStmt->fetchAll(PDO::FETCH_ASSOC) as $ar) {
@@ -175,6 +164,9 @@ if ($hasAppointmentsTable) {
     <title>Doctor Portal - CareStash Health</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="../assets/css/medical.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/css/doctor-portal.css">
+    <link rel="stylesheet" href="../assets/css/portal-unified.css">
     <script src="../assets/js/medical-theme.js" defer></script>
     <style>
         .doc-cal-table th {
@@ -198,21 +190,11 @@ if ($hasAppointmentsTable) {
         }
     </style>
 </head>
-<body class="bg-light">
-
-    <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
-        <div class="container">
-            <a class="navbar-brand fw-bold" href="index.php">CareStash Health | Doctor Portal</a>
-            <div class="d-flex align-items-center flex-wrap gap-2">
-                <span class="text-white me-2 small">
-                    Dr. <strong><?= $displayName ?></strong>
-                </span>
-                <a href="patients.php" class="btn btn-outline-light btn-sm">Patient Records</a>
-                <a href="../profile.php" class="btn btn-outline-light btn-sm">Account Settings</a>
-                <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
-            </div>
-        </div>
-    </nav>
+<body class="doctor-portal">
+<?php require __DIR__ . '/includes/sidebar.php'; ?>
+<main class="doctor-workspace">
+    <header class="doctor-topbar">Workspace / Dashboard & Calendar</header>
+    <div class="doctor-content">
 
     <div class="container pb-5">
         <?php if ($flash): ?>
@@ -369,5 +351,7 @@ if ($hasAppointmentsTable) {
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    </div>
+</main>
 </body>
 </html>

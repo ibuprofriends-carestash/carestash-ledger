@@ -41,12 +41,8 @@ if ($hasJunction) {
     $conditions[] = "pd.doctor_user_id = ?";
     $params[] = $doctorUserId;
 } else {
-    $sql = "
-        SELECT
-            p.*,
-            p.doctor_name AS assigned_doctors
-        FROM patients p
-    ";
+    $sql = "SELECT p.*, p.doctor_name AS assigned_doctors FROM patients p";
+    $conditions[] = "1 = 0";
 }
 
 if ($search !== '') {
@@ -179,7 +175,7 @@ if ($exportType === 'report' || $exportType === 'html_table') {
         <div class="report-header">
             <div>
                 <h1>CareStash Health — Assigned Patients Report</h1>
-                <div class="meta">Attending Physician: <strong>Dr. <?= $displayName ?></strong></div>
+                <div class="meta">Attending Physician: <strong><?= $displayName ?></strong></div>
             </div>
             <div class="meta" style="text-align: right;">
                 <div>Generated: <?= htmlspecialchars(date('Y-m-d H:i:s')) ?></div>
@@ -277,21 +273,16 @@ unset($_SESSION['flash']);
     <title>My Assigned Patients - Doctor Portal</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="../assets/css/medical.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="../assets/css/doctor-portal.css">
+    <link rel="stylesheet" href="../assets/css/portal-unified.css">
     <script src="../assets/js/medical-theme.js" defer></script>
 </head>
-<body class="bg-light">
-
-    <nav class="navbar navbar-expand-lg navbar-dark bg-success shadow-sm mb-4">
-        <div class="container">
-            <a class="navbar-brand fw-bold" href="index.php">CareStash Health | Doctor Portal</a>
-            <div class="d-flex align-items-center flex-wrap gap-2">
-                <span class="text-white me-2 small">Dr. <strong><?= $displayName ?></strong></span>
-                <a href="index.php" class="btn btn-outline-light btn-sm">Dashboard &amp; Calendar</a>
-                <a href="account.php" class="btn btn-outline-light btn-sm">Account Settings</a>
-                <a href="../logout.php" class="btn btn-outline-light btn-sm">Sign out</a>
-            </div>
-        </div>
-    </nav>
+<body class="doctor-portal">
+<?php require __DIR__ . '/includes/sidebar.php'; ?>
+<main class="doctor-workspace">
+    <header class="doctor-topbar">Workspace / My Patients</header>
+    <div class="doctor-content">
 
     <div class="container pb-5">
         <div class="mb-2">
@@ -439,5 +430,7 @@ unset($_SESSION['flash']);
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    </div>
+</main>
 </body>
 </html>

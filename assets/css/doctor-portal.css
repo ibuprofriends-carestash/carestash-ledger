@@ -1,0 +1,31 @@
+/* CareStash doctor portal */
+:root {--doctor-sidebar-width:250px;--doctor-background:#edf2f5;--doctor-surface:#fff;--doctor-text:#233c48;--doctor-muted:#647584;--doctor-border:#dce5e8;--doctor-accent:#24765f;--doctor-active:#e2f2eb;}
+[data-theme="dark"], [data-bs-theme="dark"], body.dark-mode {--doctor-background:#11202b;--doctor-surface:#192c38;--doctor-text:#e6eff4;--doctor-muted:#a4b8c5;--doctor-border:#304550;--doctor-accent:#76d7be;--doctor-active:#24483e;}
+body.doctor-portal {margin:0;min-height:100vh;background:var(--doctor-background)!important;color:var(--doctor-text);font-family:Inter,system-ui,sans-serif;}
+.doctor-sidebar {position:fixed;inset:0 auto 0 0;width:var(--doctor-sidebar-width);display:flex;flex-direction:column;background:var(--doctor-surface);border-right:1px solid var(--doctor-border);padding:25px 16px;overflow-y:auto;z-index:100;}
+.doctor-brand {display:block;padding:5px 12px;text-decoration:none;}
+.doctor-brand strong {display:block;color:var(--doctor-accent);font-size:25px;font-weight:750;letter-spacing:-1px;}
+.doctor-brand small,.doctor-account small {display:block;color:var(--doctor-muted);font-size:12px;}
+.doctor-nav-label {margin:40px 12px 14px;font-size:11px;color:var(--doctor-muted);font-weight:700;letter-spacing:1px;}
+.doctor-navigation {display:flex;flex-direction:column;gap:8px;}
+.doctor-nav-link {display:flex;align-items:center;gap:12px;min-height:48px;padding:12px 14px;border-radius:9px;color:var(--doctor-muted);text-decoration:none;font-size:13px;font-weight:500;}
+.doctor-nav-link i {font-size:17px;}
+.doctor-nav-link:hover,.doctor-nav-link.active {background:var(--doctor-active);color:var(--doctor-accent);}
+.doctor-nav-link.active {font-weight:650;}
+.doctor-sidebar-bottom {margin-top:auto;padding-top:20px;border-top:1px solid var(--doctor-border);}
+.doctor-account {display:flex;align-items:center;gap:10px;padding:12px;}
+.doctor-avatar {display:grid;place-items:center;width:40px;height:40px;flex-shrink:0;border-radius:50%;background:var(--doctor-active);color:var(--doctor-accent);}
+.doctor-account strong {display:block;font-size:13px;color:var(--doctor-text);overflow-wrap:anywhere;}
+.doctor-workspace {margin-left:var(--doctor-sidebar-width);min-height:100vh;padding-bottom:100px;}
+.doctor-topbar {background:var(--doctor-surface);border-bottom:1px solid var(--doctor-border);padding:18px 30px;font-size:13px;color:var(--doctor-muted);}
+.doctor-content {max-width:1550px;margin:auto;padding:30px;}
+.doctor-content .container {width:100%;max-width:none;padding-left:0;padding-right:0;}
+.doctor-content h1 {color:var(--doctor-text);font-weight:750;letter-spacing:-.6px;}
+.doctor-content .card {border:1px solid var(--doctor-border)!important;border-radius:16px;background:var(--doctor-surface);color:var(--doctor-text);box-shadow:0 6px 20px rgba(20,40,50,.04);}
+.doctor-content .table th {padding:14px;font-size:11px;text-transform:uppercase;letter-spacing:.3px;}
+.doctor-content .table td {padding:15px 14px;vertical-align:middle;}
+.doctor-content .btn {border-radius:8px;}
+.doctor-content .form-control,.doctor-content .form-select {min-height:42px;border-radius:9px;}
+.doctor-content .doc-cal-table {min-width:700px;}
+[data-theme="dark"] .doctor-content .doc-cal-leave,[data-bs-theme="dark"] .doctor-content .doc-cal-leave {background:#55472b!important;color:#fff;}
+@media(max-width:900px){.doctor-sidebar{position:relative;width:100%;padding:15px;}.doctor-navigation{flex-direction:row;flex-wrap:wrap;}.doctor-nav-label{margin-top:20px;}.doctor-sidebar-bottom{margin-top:15px;}.doctor-workspace{margin-left:0;}.doctor-content,.doctor-topbar{padding:18px;}}

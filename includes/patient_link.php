@@ -2,225 +2,187 @@
 declare(strict_types=1);
 
 /**
- * Checks whether a table exists in the current database.
+ * CareStash Ledger
+ * Patient Account Linking
+ *
+ * Patient records must be explicitly linked
+ * to authorized patient accounts.
  */
-function carestashTableExists(PDO $pdo, string $tableName): bool
-{
-    $stmt = $pdo->prepare("SHOW TABLES LIKE ?");
+
+// ========================================
+// CHECK IF A DATABASE TABLE EXISTS
+// ========================================
+
+function carestashTableExists(
+    PDO $pdo,
+    string $tableName
+): bool {
+
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = ?
+    ");
+
     $stmt->execute([$tableName]);
-    return (bool)$stmt->fetch();
+
+    return (int)$stmt->fetchColumn() > 0;
 }
 
-/**
- * Checks whether a column exists on a given table.
- */
-function carestashColumnExists(PDO $pdo, string $tableName, string $columnName): bool
-{
-    if (!carestashTableExists($pdo, $tableName)) {
-        return false;
-    }
-    $safeCol = preg_replace('/[^a-zA-Z0-9_]/', '', $columnName);
-    if ($safeCol === '') {
-        return false;
-    }
-    $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$tableName}` LIKE ?");
-    $stmt->execute([$safeCol]);
-    return (bool)$stmt->fetch();
+
+// ========================================
+// CHECK IF A DATABASE COLUMN EXISTS
+// ========================================
+
+function carestashColumnExists(
+    PDO $pdo,
+    string $tableName,
+    string $columnName
+): bool {
+
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = ?
+          AND COLUMN_NAME = ?
+    ");
+
+    $stmt->execute([
+        $tableName,
+        $columnName
+    ]);
+
+    return (int)$stmt->fetchColumn() > 0;
 }
 
-/**
- * Normalizes phone/contact strings to digits for reliable matching.
- */
-function carestashNormalizeDigits(string $value): string
-{
-    return preg_replace('/\D+/', '', $value) ?? '';
+
+// ========================================
+// NORMALIZE CONTACT NUMBER
+// ========================================
+
+function carestashNormalizeDigits(
+    string $value
+): string {
+
+    return preg_replace(
+        '/\D+/',
+        '',
+        $value
+    ) ?? '';
 }
 
+
+// ========================================
+// AUTOMATIC PATIENT ACCOUNT LINKING
+// ========================================
+
 /**
- * Automatically links a newly logged patient record to a matching patient/user account
- * in `patient_accounts` when a doctor logs the patient first.
+ * Retained for compatibility with existing
+ * doctor and patient creation pages.
+ *
+ * Automatic account linking is disabled
+ * because matching names, phone numbers,
+ * or unverified emails is not sufficient
+ * to establish patient identity.
+ *
+ * An authorized administrator must link
+ * the correct patient account manually.
  */
-function linkPatientToMatchingUserAccount(PDO $pdo, int $patientId, array $patientData): void
-{
-    if ($patientId <= 0 || !carestashTableExists($pdo, 'patient_accounts') || !carestashTableExists($pdo, 'users')) {
-        return;
-    }
 
-    $existing = $pdo->prepare("SELECT id FROM patient_accounts WHERE patient_id = ? LIMIT 1");
-    $existing->execute([$patientId]);
-    if ($existing->fetch()) {
-        return;
-    }
+function linkPatientToMatchingUserAccount(
+    PDO $pdo,
+    int $patientId,
+    array $patientData
+): void {
 
-    $matchedUserId = null;
+    // Intentionally disabled for patient privacy.
+    //
+    // Use Admin > Users > Link Patient Record
+    // to establish an approved association.
 
-    // 1. Match by email if available
-    $email = trim((string)($patientData['email'] ?? ''));
-    if ($email !== '' && carestashColumnExists($pdo, 'users', 'email')) {
-        $uStmt = $pdo->prepare("SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY id ASC LIMIT 1");
-        $uStmt->execute([$email]);
-        $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
-        if ($uRow) {
-            $matchedUserId = (int)$uRow['id'];
-        }
-    }
-
-    // 2. Match by normalized contact/phone number if available
-    $contactDigits = carestashNormalizeDigits((string)($patientData['contact_number'] ?? ''));
-    if ($matchedUserId === null && strlen($contactDigits) >= 7) {
-        foreach (['contact_number', 'phone', 'mobile'] as $phoneCol) {
-            if (carestashColumnExists($pdo, 'users', $phoneCol)) {
-                $pStmt = $pdo->query("SELECT id, `{$phoneCol}` AS phone_val FROM users WHERE `{$phoneCol}` IS NOT NULL AND TRIM(`{$phoneCol}`) <> ''");
-                foreach ($pStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                    if (carestashNormalizeDigits((string)($row['phone_val'] ?? '')) === $contactDigits) {
-                        $matchedUserId = (int)$row['id'];
-                        break 2;
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Match by exact full_name or username among patient/user accounts
-    $fullName = trim((string)($patientData['full_name'] ?? ''));
-    if ($matchedUserId === null && $fullName !== '') {
-        $hasFullName = carestashColumnExists($pdo, 'users', 'full_name');
-        $hasUsername = carestashColumnExists($pdo, 'users', 'username');
-        $hasRole = carestashColumnExists($pdo, 'users', 'role');
-
-        $nameClauses = [];
-        $params = [];
-        if ($hasFullName) {
-            $nameClauses[] = "LOWER(TRIM(full_name)) = LOWER(?)";
-            $params[] = $fullName;
-        }
-        if ($hasUsername) {
-            $nameClauses[] = "LOWER(TRIM(username)) = LOWER(?)";
-            $params[] = $fullName;
-        }
-
-        if (!empty($nameClauses)) {
-            $sql = "SELECT id FROM users WHERE (" . implode(" OR ", $nameClauses) . ")";
-            if ($hasRole) {
-                $sql .= " AND LOWER(TRIM(role)) IN ('user', 'patient')";
-            }
-            $sql .= " ORDER BY id ASC LIMIT 1";
-
-            $nStmt = $pdo->prepare($sql);
-            $nStmt->execute($params);
-            $nRow = $nStmt->fetch(PDO::FETCH_ASSOC);
-            if ($nRow) {
-                $matchedUserId = (int)$nRow['id'];
-            }
-        }
-    }
-
-    if ($matchedUserId !== null) {
-        $dupCheck = $pdo->prepare("SELECT id FROM patient_accounts WHERE patient_id = ? AND user_id = ? LIMIT 1");
-        $dupCheck->execute([$patientId, $matchedUserId]);
-        if (!$dupCheck->fetch()) {
-            $ins = $pdo->prepare("INSERT INTO patient_accounts (patient_id, user_id) VALUES (?, ?)");
-            $ins->execute([$patientId, $matchedUserId]);
-        }
-    }
+    return;
 }
 
+
+// ========================================
+// RESOLVE LINKED PATIENT RECORD
+// ========================================
+
 /**
- * Resolves the `patients` row for a logged-in patient user account,
- * using `patient_accounts` first and falling back to matching `email`, `contact_number`, or `full_name` / `username`.
+ * Retrieves the patient record explicitly
+ * associated with the logged-in user.
+ *
+ * Returns null if the account is inactive,
+ * unauthorized, or not linked.
  */
-function resolvePatientRecordForUser(PDO $pdo, int $userId, string $sessionUsername = ''): ?array
-{
-    if ($userId <= 0 || !carestashTableExists($pdo, 'patients')) {
+
+function resolvePatientRecordForUser(
+    PDO $pdo,
+    int $userId,
+    string $sessionUsername = ''
+): ?array {
+
+    // Validate user ID.
+
+    if ($userId <= 0) {
+
         return null;
+
     }
 
-    $hasPatientAccounts = carestashTableExists($pdo, 'patient_accounts');
+    // Ensure required database tables exist.
 
-    if ($hasPatientAccounts) {
-        $stmt = $pdo->prepare("
-            SELECT p.*
-            FROM patients p
-            INNER JOIN patient_accounts pa ON pa.patient_id = p.id
-            WHERE pa.user_id = ?
-            ORDER BY p.id DESC
-            LIMIT 1
-        ");
-        $stmt->execute([$userId]);
-        $linked = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($linked) {
-            return $linked;
-        }
+    if (
+        !carestashTableExists($pdo, 'patients') ||
+        !carestashTableExists($pdo, 'patient_accounts') ||
+        !carestashTableExists($pdo, 'users')
+    ) {
+
+        return null;
+
     }
 
-    $user = [];
-    if (carestashTableExists($pdo, 'users')) {
-        $uStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
-        $uStmt->execute([$userId]);
-        $user = $uStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    // Retrieve only the explicitly linked
+    // patient record belonging to this user.
+
+    $stmt = $pdo->prepare("
+        SELECT p.*
+
+        FROM patients p
+
+        INNER JOIN patient_accounts pa
+            ON pa.patient_id = p.id
+
+        INNER JOIN users u
+            ON u.id = pa.user_id
+
+        WHERE pa.user_id = ?
+
+          AND u.status = 'Active'
+
+          AND LOWER(TRIM(u.role))
+              IN ('user', 'patient')
+
+        ORDER BY p.id DESC
+
+        LIMIT 1
+    ");
+
+    $stmt->execute([$userId]);
+
+    $patient = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    // Return the linked record if available.
+
+    if ($patient) {
+
+        return $patient;
+
     }
 
-    $found = null;
+    // No approved patient record is linked.
 
-    // Fallback 1: match by email if both tables have email
-    $userEmail = trim((string)($user['email'] ?? ''));
-    if ($userEmail !== '' && carestashColumnExists($pdo, 'patients', 'email')) {
-        $eStmt = $pdo->prepare("SELECT * FROM patients WHERE LOWER(TRIM(email)) = LOWER(?) ORDER BY id DESC LIMIT 1");
-        $eStmt->execute([$userEmail]);
-        $found = $eStmt->fetch(PDO::FETCH_ASSOC) ?: null;
-    }
-
-    // Fallback 2: match by contact number if available
-    if (!$found && carestashColumnExists($pdo, 'patients', 'contact_number')) {
-        $userPhoneDigits = '';
-        foreach (['contact_number', 'phone', 'mobile'] as $col) {
-            if (!empty($user[$col])) {
-                $digits = carestashNormalizeDigits((string)$user[$col]);
-                if (strlen($digits) >= 7) {
-                    $userPhoneDigits = $digits;
-                    break;
-                }
-            }
-        }
-        if ($userPhoneDigits !== '') {
-            $pRows = $pdo->query("SELECT * FROM patients WHERE contact_number IS NOT NULL AND TRIM(contact_number) <> '' ORDER BY id DESC");
-            foreach ($pRows->fetchAll(PDO::FETCH_ASSOC) as $pRow) {
-                if (carestashNormalizeDigits((string)($pRow['contact_number'] ?? '')) === $userPhoneDigits) {
-                    $found = $pRow;
-                    break;
-                }
-            }
-        }
-    }
-
-    // Fallback 3: match by full_name / username / session username
-    if (!$found) {
-        $candidates = array_values(array_filter(array_unique([
-            trim((string)($user['full_name'] ?? '')),
-            trim((string)($user['username'] ?? '')),
-            trim($sessionUsername),
-        ])));
-
-        foreach ($candidates as $candidate) {
-            $pStmt = $pdo->prepare("SELECT * FROM patients WHERE LOWER(TRIM(full_name)) = LOWER(?) ORDER BY id DESC LIMIT 1");
-            $pStmt->execute([$candidate]);
-            $match = $pStmt->fetch(PDO::FETCH_ASSOC);
-            if ($match) {
-                $found = $match;
-                break;
-            }
-        }
-    }
-
-    if ($found && $hasPatientAccounts) {
-        $pid = (int)$found['id'];
-        $check = $pdo->prepare("SELECT id FROM patient_accounts WHERE patient_id = ? AND user_id = ? LIMIT 1");
-        $check->execute([$pid, $userId]);
-        if (!$check->fetch()) {
-            $ins = $pdo->prepare("INSERT INTO patient_accounts (patient_id, user_id) VALUES (?, ?)");
-            $ins->execute([$pid, $userId]);
-        }
-    }
-
-    return $found;
+    return null;
 }

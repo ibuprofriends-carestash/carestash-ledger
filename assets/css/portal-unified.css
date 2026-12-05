@@ -1,0 +1,70 @@
+/* CareStash: shared admin-inspired styling for doctor and patient portals.
+   Load after medical.css and all existing portal styles. */
+body:is(.doctor-portal,.patient-portal) {
+  --cs-bg:#edf2f5; --cs-panel:#fff; --cs-text:#173b3b;
+  --cs-muted:#647580; --cs-line:#dce5e8; --cs-accent:#24765f;
+  --cs-soft:#e2f1eb; --cs-head:#eef5f3; --cs-input:#fff;
+  --cs-primary:#24765f; --cs-on-primary:#fff; --cs-hover:#f4f8f7;
+  --cs-sidebar:236px;
+  --doctor-background:var(--cs-bg); --doctor-surface:var(--cs-panel);
+  --doctor-text:var(--cs-text); --doctor-muted:var(--cs-muted);
+  --doctor-border:var(--cs-line); --doctor-accent:var(--cs-accent);
+  --doctor-active:var(--cs-soft); --doctor-sidebar-width:var(--cs-sidebar);
+  --pp-bg:var(--cs-bg); --pp-card:var(--cs-panel); --pp-text:var(--cs-text);
+  --pp-muted:var(--cs-muted); --pp-line:var(--cs-line);
+  --pp-accent:var(--cs-accent); --pp-soft:var(--cs-soft);
+  background:var(--cs-bg)!important; color:var(--cs-text)!important;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+:is([data-theme="dark"],[data-bs-theme="dark"],.dark-mode,.dark) body:is(.doctor-portal,.patient-portal),
+body:is(.doctor-portal,.patient-portal):is([data-theme="dark"],[data-bs-theme="dark"],.dark-mode,.dark) {
+  --cs-bg:#11202b; --cs-panel:#192c38; --cs-text:#e7f0f4;
+  --cs-muted:#a9becb; --cs-line:#304550; --cs-accent:#83d8bf;
+  --cs-soft:#24483e; --cs-head:#203b48; --cs-input:#152832;
+  --cs-primary:#24765f; --cs-on-primary:#fff; --cs-hover:#203640;
+  color-scheme:dark;
+}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-sidebar,.pp-sidebar) {
+  background:var(--cs-panel)!important; border-color:var(--cs-line)!important;
+  padding:28px 16px 20px; box-sizing:border-box; overflow-y:auto;
+}
+body.patient-portal .pp-layout {grid-template-columns:var(--cs-sidebar) minmax(0,1fr);}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-brand strong,.pp-brand) {font-size:23px;color:var(--cs-accent)!important; font-weight:750;letter-spacing:-.8px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-nav-label,.pp-label) {font-size:11px;letter-spacing:1px;color:var(--cs-muted);}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-nav-link,.pp-nav a,.pp-signout) {min-height:48px; padding:12px 14px; font-size:13px; color:var(--cs-muted)!important; border-radius:9px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-nav-link,.pp-nav a,.pp-signout):is(:hover,.active) {background:var(--cs-soft)!important;color:var(--cs-accent)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-topbar,.pp-topbar) {background:var(--cs-panel)!important;border-bottom:1px solid var(--cs-line);padding:18px 30px;color:var(--cs-muted);font-size:13px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) {max-width:1600px;margin:0 auto;padding:34px 36px 120px;}
+body.patient-portal .pp-hero {background:none!important;color:var(--cs-text);border-radius:0;padding:0;margin:0 0 24px;}
+body.patient-portal .pp-hero h1 {color:var(--cs-text)!important;font-size:clamp(25px,3vw,34px);margin:7px 0;font-weight:750;}
+body.patient-portal .pp-hero p {color:var(--cs-muted)!important;}
+body.patient-portal .pp-hero .pp-eyebrow {color:var(--cs-accent)!important;}
+body.patient-portal .pp-hero-icon {display:none;}
+/* Summary links appear on Overview only, not on every detail tab. */
+body.patient-portal:has(.pp-nav a.active[href*="tab=records"],.pp-nav a.active[href*="tab=prescriptions"],.pp-nav a.active[href*="tab=appointments"]) .pp-quick {display:none;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) :is(.card,.pp-tile) {background:var(--cs-panel)!important;color:var(--cs-text)!important;border:1px solid var(--cs-line)!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(20,40,50,.05)!important;}
+body.patient-portal .pp-tile {padding:20px;gap:9px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) :is(h1,h2,h3) {color:var(--cs-text)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .text-muted {color:var(--cs-muted)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .text-success {color:var(--cs-accent)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .table {--bs-table-bg:var(--cs-panel);--bs-table-color:var(--cs-text);--bs-table-border-color:var(--cs-line);--bs-table-hover-bg:var(--cs-hover);--bs-table-hover-color:var(--cs-text);color:var(--cs-text);}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .table thead th {background:var(--cs-head)!important;color:var(--cs-text)!important;font-size:11px;letter-spacing:.35px;text-transform:uppercase;white-space:nowrap;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .table td {padding:15px 12px;vertical-align:middle;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .table-responsive {border-radius:10px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) :is(.form-control,.form-select) {background-color:var(--cs-input)!important;color:var(--cs-text)!important;border:1px solid var(--cs-line)!important;border-radius:9px;min-height:42px;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .form-control::placeholder {color:var(--cs-muted);opacity:1;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) :is(.form-control,.form-select):focus {border-color:var(--cs-accent)!important;box-shadow:0 0 0 3px var(--cs-soft)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) :is(.bg-light,.bg-white) {background-color:var(--cs-hover)!important;color:var(--cs-text)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .border {border-color:var(--cs-line)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .btn {border-radius:8px;font-weight:600;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .btn-success {background:var(--cs-primary)!important;border-color:var(--cs-primary)!important;color:var(--cs-on-primary)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .btn-outline-success {color:var(--cs-accent)!important;border-color:var(--cs-accent)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .btn-outline-success:hover {background:var(--cs-soft)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .btn-outline-secondary {color:var(--cs-muted)!important;border-color:var(--cs-muted)!important;}
+body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content) .bg-success-subtle {background:var(--cs-soft)!important;color:var(--cs-accent)!important;}
+body.doctor-portal .doc-cal-cell {vertical-align:top;}
+body.doctor-portal .doc-cal-leave {background:#fff0c2!important;color:#563d0a!important;}
+body.doctor-portal:is(.dark-mode,.dark,[data-theme="dark"],[data-bs-theme="dark"]) .doc-cal-leave,
+:is([data-theme="dark"],[data-bs-theme="dark"],.dark-mode,.dark) body.doctor-portal .doc-cal-leave {background:#534326!important;color:#ffe6a1!important;}
+body:is(.doctor-portal,.patient-portal) :is(a,button,input,select,textarea):focus-visible {outline:2px solid var(--cs-accent);outline-offset:2px;}
+@media(max-width:900px){body.patient-portal .pp-layout{grid-template-columns:1fr;}body:is(.doctor-portal,.patient-portal) :is(.doctor-sidebar,.pp-sidebar){padding:16px;}body:is(.doctor-portal,.patient-portal) :is(.doctor-content,.pp-content){padding:24px 18px 120px;}body:is(.doctor-portal,.patient-portal) :is(.doctor-topbar,.pp-topbar){padding:14px 18px;}}
