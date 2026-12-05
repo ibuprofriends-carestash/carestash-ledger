@@ -13,6 +13,7 @@ if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
 }
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -388,6 +389,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
         }
 
+        // Duplicate check: identical visit (same date, complaint and diagnosis) already logged.
+        if ($hasVisitsTable) {
+            dg_lock($pdo, 'visit:' . $patientId);
+            $duplicateVisits = dg_find_duplicate_visit($pdo, $patientId, $visitDate, $complaint, $visitDiagnosis);
+            if (!empty($duplicateVisits)) {
+                dg_unlock_all($pdo);
+                dg_queue_warning(
+                    'Duplicate visit entry',
+                    'An identical visit (same date, complaint and diagnosis) is already logged for this patient, so nothing was saved.',
+                    array_map('dg_describe_visit', $duplicateVisits)
+                );
+                header('Location: patient_view.php?id=' . $patientId);
+                exit();
+            }
+        }
+
         $pdo->beginTransaction();
         try {
             if ($hasVisitsTable) {
@@ -448,8 +465,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $pdo->commit();
+            dg_unlock_all($pdo);
         } catch (Throwable $e) {
             $pdo->rollBack();
+            dg_unlock_all($pdo);
             throw $e;
         }
 
@@ -1309,5 +1328,6 @@ $parsedActiveMeds = array_map(static fn(string $l) => parsePrescriptionRow($l, $
         });
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <?php dg_render_modal(); ?>
 </body>
 </html>

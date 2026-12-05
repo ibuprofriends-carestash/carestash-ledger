@@ -4,6 +4,7 @@ require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
 require_once __DIR__ . '/../includes/record_guard.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -58,6 +59,20 @@ try {
 
     // US-11: Prevent requests for invalid records.
     requireValidPatient($pdo, $patientId);
+
+    // Duplicate check: identical open request for this patient. (The patient row
+    // is already locked FOR UPDATE above, which serializes concurrent submissions.)
+    $duplicateRequests = dg_find_duplicate_lab_request($pdo, $patientId, $consultation, $tests);
+    if (!empty($duplicateRequests)) {
+        $pdo->rollBack();
+        dg_queue_warning(
+            'Duplicate laboratory request',
+            'An identical laboratory request for this patient is still open, so no new request was created.',
+            array_map('dg_describe_lab_request', $duplicateRequests)
+        );
+        header('Location: ' . $returnUrl);
+        exit;
+    }
 
     $stmt = $pdo->prepare("
         INSERT INTO lab_requests (

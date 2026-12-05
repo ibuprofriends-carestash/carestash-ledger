@@ -3,6 +3,7 @@
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 $page_title = 'Add New Record';
 $errors = [];
@@ -53,6 +54,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($form['gender'] === '')
         $errors[] = 'Gender is required.';
 
+    $duplicatePatients = [];
+    if (empty($errors)) {
+        dg_lock($pdo, 'patient:' . dg_normalize($form['full_name']) . '|' . $form['date_of_birth']);
+        $duplicatePatients = dg_find_duplicate_patients($pdo, $form['full_name'], $form['date_of_birth']);
+
+        if (!empty($duplicatePatients)) {
+            dg_unlock_all($pdo);
+            dg_queue_warning(
+                'Duplicate patient record',
+                'A patient record with the same name and date of birth already exists, so this record was not saved.',
+                array_map('dg_describe_patient', $duplicatePatients)
+            );
+        }
+    }
+
 
 // Validate selected registered doctors.
 
@@ -96,7 +112,7 @@ if (mb_strlen($form['doctor_name']) > 100) {
 }
 
 
-    if (empty($errors)) {
+    if (empty($errors) && empty($duplicatePatients)) {
         $pdo->beginTransaction();
 
         try {
@@ -161,6 +177,7 @@ if (!empty($selectedDoctorIds)) {
             );
 
             $pdo->commit();
+            dg_unlock_all($pdo);
 
             $_SESSION['flash'] = [
                 'type' => 'success',
@@ -175,6 +192,7 @@ if (!empty($selectedDoctorIds)) {
                 $pdo->rollBack();
             }
 
+            dg_unlock_all($pdo);
             error_log($e->getMessage());
             $errors[] = 'Unable to create patient record.';
         }

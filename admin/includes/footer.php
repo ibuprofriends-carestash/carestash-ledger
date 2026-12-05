@@ -90,6 +90,11 @@
 
     </script>
 
+    <?php
+require_once __DIR__ . '/../../includes/duplicate_guard.php';
+dg_render_modal();
+?>
+
 </body>
 
 </html>

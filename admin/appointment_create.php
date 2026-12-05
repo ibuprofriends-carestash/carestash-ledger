@@ -4,6 +4,7 @@ require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
 require_once __DIR__ . '/../includes/record_guard.php';
+require_once __DIR__ . '/../includes/duplicate_guard.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -100,6 +101,20 @@ try {
 
     // US-11: Reject invalid patient records.
     requireValidPatient($pdo, $patientId);
+
+    // Duplicate check: this patient already has a scheduled appointment at the
+    // same start time (on any calendar).
+    $duplicateAppointments = dg_find_duplicate_appointment($pdo, $patientId, $startValue);
+    if (!empty($duplicateAppointments)) {
+        $pdo->rollBack();
+        dg_queue_warning(
+            'Duplicate appointment',
+            'This patient already has an appointment scheduled at that date and time, so no new appointment was created.',
+            array_map('dg_describe_appointment', $duplicateAppointments)
+        );
+        header('Location: ' . $returnUrl);
+        exit;
+    }
 
     // Check overlapping appointments.
     $conflictStmt = $pdo->prepare("
