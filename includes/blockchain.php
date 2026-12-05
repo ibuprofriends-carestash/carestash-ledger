@@ -1,4 +1,3 @@
-
 <?php
 
 /**
@@ -12,10 +11,11 @@ function blockchainRequest(
     array $payload = []
 ): array {
 
-    $baseUrl = 'http://127.0.0.1:3001';
+    $port = (int)(getenv('CARESTASH_BLOCKCHAIN_PORT') ?: 3001);
+    $baseUrl = 'http://127.0.0.1:' . $port;
 
     // Private API token location.
-    $tokenPath = 'C:/xampp/carestash-private/blockchain-token.txt';
+    $tokenPath = getenv('CARESTASH_BLOCKCHAIN_TOKEN_FILE') ?: 'C:/xampp/carestash-private/blockchain-token.txt';
 
     if (!is_readable($tokenPath)) {
         throw new RuntimeException(
@@ -216,7 +216,7 @@ function blockchainRegisterDocument(
 // ========================================
 
 function blockchainVerifyDocument(
-    string $hash
+    string $hash, bool $includeRegistration = false
 ): array {
 
     return blockchainRequest(
@@ -224,7 +224,8 @@ function blockchainVerifyDocument(
         'POST',
         [
             'documentHash' =>
-                normalizeBlockchainHash($hash)
+                normalizeBlockchainHash($hash),
+            'includeRegistration' => $includeRegistration
         ]
     );
 

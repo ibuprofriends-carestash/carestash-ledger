@@ -3,6 +3,7 @@
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
+require_once __DIR__ . '/../includes/document_access.php';
 $page_title = 'View Record';
 
 $id = (int)($_GET['id'] ?? 0);
@@ -42,16 +43,8 @@ $activityStmt = $pdo->prepare("
 $activityStmt->execute([$id]);
 $activities = $activityStmt->fetchAll();
 
-// Laboratory requests.
-$labStmt = $pdo->prepare("
-    SELECT * FROM lab_requests
-    WHERE patient_id = ?
-    ORDER BY requested_at DESC, id DESC
-");
-$labStmt->execute([$id]);
-$labRequests = $labStmt->fetchAll();
-
 $accountId = (int)$_SESSION['admin_id'];
+$documentDoctors = assignedDocumentDoctors($pdo, $id);
 
 // Appointments.
 $appointmentStmt = $pdo->prepare("
@@ -61,16 +54,6 @@ $appointmentStmt = $pdo->prepare("
 ");
 $appointmentStmt->execute([$id, $accountId]);
 $appointments = $appointmentStmt->fetchAll();
-
-// Medical certificates.
-$certificateStmt = $pdo->prepare("
-    SELECT id, examination_date, purpose, issued_at
-    FROM medical_certificates
-    WHERE patient_id = ? AND account_id = ?
-    ORDER BY issued_at DESC
-");
-$certificateStmt->execute([$id, $accountId]);
-$certificates = $certificateStmt->fetchAll();
 
 // CSRF protection.
 if (empty($_SESSION['csrf_token'])) {
@@ -192,6 +175,15 @@ include __DIR__ . '/includes/header.php';
                    class="btn btn-outline-danger">
                     Mark Invalid
                 </a>
+
+                <?php if ($documentDoctors && medicalDocumentsAvailable($pdo)): ?>
+                    <div class="medical-documents">
+                        <a href="document_create.php?patient=<?= (int)$p['id'] ?>"
+                           class="btn btn-outline-success">
+                            Add Medical Document
+                        </a>
+                    </div>
+                <?php endif; ?>
 
             <?php endif; ?>
 
@@ -355,7 +347,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Laboratory requests -->
 
-<section id="lab-requests" class="mt-4">
+<section id="lab-requests" class="medical-documents mt-4">
 
     <h2 class="h5 section-heading">
         Laboratory requests
@@ -368,6 +360,15 @@ include __DIR__ . '/includes/header.php';
             <h5 class="mb-3">Create Request</h5>
 
             <form method="POST" action="lab_request_create.php">
+                <p class="small text-muted">The linked patient and responsible doctor can open the saved document in their portals.</p>
+                <label class="form-label">Responsible doctor
+                    <select class="form-select" name="doctor_user_id" required>
+                        <?php if (count($documentDoctors) !== 1): ?><option value="">Select an assigned doctor</option><?php endif; ?>
+                        <?php foreach ($documentDoctors as $doctor): ?>
+                            <option value="<?= (int)$doctor['doctor_id'] ?>"><?= htmlspecialchars($doctor['doctor_name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
 
                 <input type="hidden"
                        name="csrf_token"
@@ -435,57 +436,6 @@ include __DIR__ . '/includes/header.php';
 
     <?php endif; ?>
 
-    <?php if ($labRequests): ?>
-
-        <div class="table-responsive">
-
-            <table class="table table-hover align-middle">
-
-                <thead>
-                    <tr>
-                        <th>Requested</th>
-                        <th>Clinician</th>
-                        <th>Status</th>
-                        <th class="text-end">Request</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-
-                    <?php foreach ($labRequests as $request): ?>
-
-                        <tr>
-
-                            <td><?= htmlspecialchars($request['requested_at']) ?></td>
-                            <td><?= htmlspecialchars($request['requested_by']) ?></td>
-                            <td><?= htmlspecialchars($request['status']) ?></td>
-
-                            <td class="text-end">
-
-                                <a class="btn btn-sm btn-outline-primary"
-                                   href="lab_request.php?id=<?= (int)$request['id'] ?>">
-                                    View / Print
-                                </a>
-
-                            </td>
-
-                        </tr>
-
-                    <?php endforeach; ?>
-
-                </tbody>
-
-            </table>
-
-        </div>
-
-    <?php else: ?>
-
-        <p class="text-muted">
-            No laboratory requests have been saved for this record.
-        </p>
-
-    <?php endif; ?>
 
 </section>
 
@@ -674,7 +624,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Medical certificates -->
 
-<section id="certificates" class="mt-4">
+<section id="certificates" class="medical-documents mt-4">
 
     <h2 class="h5 section-heading">
         Medical certificates
@@ -687,6 +637,15 @@ include __DIR__ . '/includes/header.php';
             <h5 class="mb-3">Generate certificate draft</h5>
 
             <form method="POST" action="medical_certificate_create.php">
+                <p class="small text-muted">The linked patient and responsible doctor can open the saved document in their portals.</p>
+                <label class="form-label">Responsible doctor
+                    <select class="form-select" name="doctor_user_id" required>
+                        <?php if (count($documentDoctors) !== 1): ?><option value="">Select an assigned doctor</option><?php endif; ?>
+                        <?php foreach ($documentDoctors as $doctor): ?>
+                            <option value="<?= (int)$doctor['doctor_id'] ?>"><?= htmlspecialchars($doctor['doctor_name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
 
                 <input type="hidden"
                        name="csrf_token"
@@ -831,66 +790,6 @@ include __DIR__ . '/includes/header.php';
 
     <?php endif; ?>
 
-    <?php if ($certificates): ?>
-
-        <div class="table-responsive">
-
-            <table class="table table-hover align-middle">
-
-                <thead>
-                    <tr>
-                        <th>Examined</th>
-                        <th>Purpose</th>
-                        <th>Generated</th>
-                        <th></th>
-                    </tr>
-                </thead>
-
-                <tbody>
-
-                    <?php foreach ($certificates as $certificate): ?>
-
-                        <tr>
-
-                            <td>
-                                <?= htmlspecialchars($certificate['examination_date']) ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($certificate['purpose']) ?>
-                            </td>
-
-                            <td>
-                                <?= htmlspecialchars($certificate['issued_at']) ?>
-                            </td>
-
-                            <td class="text-end">
-
-                                <a class="btn btn-sm btn-outline-primary"
-                                   href="medical_certificate.php?id=<?= (int)$certificate['id'] ?>">
-                                    View / Print
-                                </a>
-
-                            </td>
-
-                        </tr>
-
-                    <?php endforeach; ?>
-
-                </tbody>
-
-            </table>
-
-        </div>
-
-    <?php else: ?>
-
-        <p class="text-muted">
-            No certificates have been generated by this account
-            for this patient.
-        </p>
-
-    <?php endif; ?>
 
 </section>
 

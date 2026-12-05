@@ -20,6 +20,8 @@
         } else {
             // Verify the hashed password
             if (password_verify($password, $row['password'])) {
+                $_SESSION = [];
+                session_regenerate_id(true);
                 $_SESSION['USERID'] = $row['id'];
                 $_SESSION['USERNAME'] = $row['full_name'];
                 $_SESSION['ROLE'] = $row['role'];

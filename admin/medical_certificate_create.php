@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/activity_log.php';
 require_once __DIR__ . '/../includes/record_guard.php';
 require_once __DIR__ . '/../includes/duplicate_guard.php';
+require_once __DIR__ . '/../includes/clinical_document.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: dashboard.php');
@@ -155,6 +156,7 @@ try {
     ]);
 
     $certificateId = (int)$pdo->lastInsertId();
+    $documentId = saveClinicalDocument($pdo, 'certificate', $certificateId, (int)($_POST['doctor_user_id'] ?? 0));
 
     // US-24: Timestamp certificate creation.
     logActivity(
@@ -165,11 +167,13 @@ try {
     );
 
     $pdo->commit();
-
-    header(
-        'Location: medical_certificate.php?id=' .
-        $certificateId
-    );
+    $confirmed = anchorMedicalDocument($pdo, $documentId);
+    $_SESSION['flash'] = [
+        'type' => 'success',
+        'message' => 'Private certificate draft saved. '
+            . ($confirmed ? 'Fingerprint confirmed on Ethereum.' : 'Fingerprint confirmation pending.')
+    ];
+    header('Location: ' . $returnUrl, true, 303);
 
     exit;
 
@@ -183,7 +187,7 @@ try {
 
     $_SESSION['flash'] = [
         'type' => 'danger',
-        'message' => $e instanceof RecordValidityException
+        'message' => $e instanceof RecordValidityException || $e instanceof DomainException
             ? $e->getMessage()
             : 'Unable to generate medical certificate.'
     ];

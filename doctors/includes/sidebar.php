@@ -5,6 +5,7 @@ $sidebarLinks = [
     'index.php' => ['bi-grid', 'Dashboard & Calendar'],
     'patients.php' => ['bi-people', 'My Patients'],
     'log_record.php' => ['bi-clipboard-plus', 'Log Clinical Record'],
+    'documents.php' => ['bi-folder2-open', 'Medical Documents'],
     'account.php' => ['bi-person-gear', 'Account Settings'],
 ];
 ?>

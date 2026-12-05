@@ -51,6 +51,7 @@ $displayName = ucwords(strtolower(htmlspecialchars($accountInfo['username'] ?? (
                 <h1 class="h3 text-success mb-1">My Medical Records</h1>
                 <p class="text-muted mb-0">Verified patient profile and clinical summary on file.</p>
             </div>
+            <a href="index.php?tab=documents" class="btn btn-outline-success btn-sm">Medical Documents</a>
             <?php if ($clinicalRecord): ?>
                 <button type="button" onclick="window.print()" class="btn btn-outline-success btn-sm">Print Summary</button>
             <?php endif; ?>

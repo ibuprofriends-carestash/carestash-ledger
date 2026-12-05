@@ -2,8 +2,14 @@
     const storageKey = 'carestash-theme';
     const savedTheme = localStorage.getItem(storageKey);
     const initialTheme = savedTheme === 'dark' ? 'dark' : 'light';
+    const root = document.documentElement;
 
-    document.documentElement.dataset.theme = initialTheme;
+    function applyTheme(theme) {
+        root.dataset.theme = theme;
+        root.dataset.bsTheme = theme;
+    }
+
+    applyTheme(initialTheme);
 
     function addThemeToggle() {
         const button = document.createElement('button');
@@ -20,8 +26,8 @@
 
         updateButton(initialTheme);
         button.addEventListener('click', function () {
-            const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-            document.documentElement.dataset.theme = nextTheme;
+            const nextTheme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+            applyTheme(nextTheme);
             localStorage.setItem(storageKey, nextTheme);
             updateButton(nextTheme);
         });
