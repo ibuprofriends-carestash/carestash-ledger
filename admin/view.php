@@ -1,10 +1,11 @@
-
 <?php
 require_once __DIR__ . '/auth_check.php';
 require_once __DIR__ . '/../config/database.php';
 
 require_once __DIR__ . '/../includes/document_access.php';
 $page_title = 'View Record';
+
+date_default_timezone_set('Asia/Manila');
 
 $id = (int)($_GET['id'] ?? 0);
 
@@ -35,24 +36,81 @@ $historyStmt->execute([$id]);
 $historyRows = $historyStmt->fetchAll();
 
 // US-24: Activity history.
-$activityStmt = $pdo->prepare("
-    SELECT * FROM activity_logs
-    WHERE patient_id = ?
-    ORDER BY created_at DESC, id DESC
-");
-$activityStmt->execute([$id]);
-$activities = $activityStmt->fetchAll();
+$activities = [];
+$hasActivityLogs = (bool)$pdo->query("SHOW TABLES LIKE 'activity_logs'")->fetch();
+if ($hasActivityLogs) {
+    $activityStmt = $pdo->prepare("
+        SELECT * FROM activity_logs
+        WHERE patient_id = ?
+        ORDER BY created_at DESC, id DESC
+    ");
+    $activityStmt->execute([$id]);
+    $activities = $activityStmt->fetchAll();
+}
 
 $accountId = (int)$_SESSION['admin_id'];
 $documentDoctors = assignedDocumentDoctors($pdo, $id);
 
-// Appointments.
+// Fallback list of doctors for consultation selection if none are assigned in patient_doctors
+$consultationDoctors = $documentDoctors;
+if (empty($consultationDoctors)) {
+    $hasUsersTable = (bool)$pdo->query("SHOW TABLES LIKE 'users'")->fetch();
+    if ($hasUsersTable) {
+        $hasFullNameCol = (bool)$pdo->query("SHOW COLUMNS FROM users LIKE 'full_name'")->fetch();
+        $nameExpr = $hasFullNameCol
+            ? "COALESCE(NULLIF(TRIM(full_name), ''), username)"
+            : "username";
+        $docListStmt = $pdo->query("
+            SELECT id AS doctor_id, {$nameExpr} AS doctor_name
+            FROM users
+            WHERE LOWER(TRIM(role)) = 'doctor'
+            ORDER BY doctor_name ASC, id ASC
+        ");
+        $consultationDoctors = $docListStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+// Fetch leave ranges from doctor_availability per doctor so calendar popup disables leave dates
+$doctorLeavesById = [];
+$hasDocAvailTable = (bool)$pdo->query("SHOW TABLES LIKE 'doctor_availability'")->fetch();
+if ($hasDocAvailTable && !empty($consultationDoctors)) {
+    $doctorIds = array_values(array_unique(array_filter(array_map(
+        static fn($d) => (int)($d['doctor_id'] ?? 0),
+        $consultationDoctors
+    ))));
+    if (!empty($doctorIds)) {
+        $placeholders = implode(', ', array_fill(0, count($doctorIds), '?'));
+        $avStmt = $pdo->prepare("
+            SELECT doctor_id, unavailable_from, unavailable_to, unavailable_note, status
+            FROM doctor_availability
+            WHERE doctor_id IN ({$placeholders})
+              AND unavailable_from IS NOT NULL
+        ");
+        $avStmt->execute($doctorIds);
+        foreach ($avStmt->fetchAll(PDO::FETCH_ASSOC) as $av) {
+            $dId = (int)$av['doctor_id'];
+            $from = (string)$av['unavailable_from'];
+            $to = (string)($av['unavailable_to'] ?: $av['unavailable_from']);
+            $note = trim((string)($av['unavailable_note'] ?? ''));
+            if ($note === '') {
+                $note = ($av['status'] ?? '') === 'Unavailable' ? 'Unavailable' : 'On Leave';
+            }
+            $doctorLeavesById[$dId][] = [
+                'from' => $from,
+                'to'   => $to,
+                'note' => $note,
+            ];
+        }
+    }
+}
+
+// Appointments for this patient.
 $appointmentStmt = $pdo->prepare("
     SELECT * FROM appointments
-    WHERE patient_id = ? AND account_id = ?
+    WHERE patient_id = ?
     ORDER BY starts_at DESC
 ");
-$appointmentStmt->execute([$id, $accountId]);
+$appointmentStmt->execute([$id]);
 $appointments = $appointmentStmt->fetchAll();
 
 // CSRF protection.
@@ -72,7 +130,7 @@ $requestedBy = trim(
     $p['doctor_name'] ?: ($_SESSION['admin_username'] ?? '')
 );
 
-$minimumAppointmentDate = (new DateTime())->format('Y-m-d\TH:i');
+$minimumAppointmentDate = (new DateTime('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d\TH:i');
 
 $nameParts = preg_split('/\s+/', trim($p['full_name']));
 
@@ -81,8 +139,8 @@ $initials = strtoupper(
     substr($nameParts[count($nameParts) - 1] ?? '', 0, 1)
 );
 
-$age = (new DateTimeImmutable($p['date_of_birth']))
-    ->diff(new DateTimeImmutable('today'))->y;
+$age = (new DateTimeImmutable($p['date_of_birth'], new DateTimeZone('Asia/Manila')))
+    ->diff(new DateTimeImmutable('today', new DateTimeZone('Asia/Manila')))->y;
 
 function row($label, $value) {
     echo '<div class="col-md-6"><div class="record-field">';
@@ -460,7 +518,7 @@ include __DIR__ . '/includes/header.php';
 
             <h5 class="mb-3">Schedule consultation</h5>
 
-            <form method="POST" action="appointment_create.php">
+            <form method="POST" action="appointment_create.php" id="scheduleConsultationForm">
 
                 <input type="hidden"
                        name="csrf_token"
@@ -470,24 +528,67 @@ include __DIR__ . '/includes/header.php';
                        name="patient_id"
                        value="<?= (int)$p['id'] ?>">
 
+                <input type="hidden"
+                       id="starts_at"
+                       name="starts_at"
+                       value="">
+
                 <div class="row g-3">
 
-                    <div class="col-md-4">
+                    <div class="col-md-3">
 
-                        <label class="form-label" for="starts_at">
-                            Date and time
+                        <label class="form-label" for="appt_doctor_user_id">
+                            Doctor for consultation *
                         </label>
 
-                        <input id="starts_at"
-                               type="datetime-local"
-                               name="starts_at"
-                               class="form-control"
-                               min="<?= htmlspecialchars($minimumAppointmentDate) ?>"
-                               required>
+                        <select id="appt_doctor_user_id"
+                                name="doctor_user_id"
+                                class="form-select"
+                                required>
+
+                            <?php if (count($consultationDoctors) !== 1): ?>
+                                <option value="">Select a doctor</option>
+                            <?php endif; ?>
+
+                            <?php foreach ($consultationDoctors as $doctor): ?>
+                                <option value="<?= (int)$doctor['doctor_id'] ?>">
+                                    <?= htmlspecialchars($doctor['doctor_name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+
+                        </select>
 
                     </div>
 
                     <div class="col-md-3">
+
+                        <label class="form-label" for="appt_date_picker">
+                            Date *
+                        </label>
+
+                        <input id="appt_date_picker"
+                               type="date"
+                               class="form-control"
+                               min="<?= htmlspecialchars(substr($minimumAppointmentDate, 0, 10)) ?>"
+                               required>
+
+                    </div>
+
+                    <div class="col-md-2">
+
+                        <label class="form-label" for="appt_time_picker">
+                            Time *
+                        </label>
+
+                        <input id="appt_time_picker"
+                               type="time"
+                               class="form-control"
+                               value="09:00"
+                               required>
+
+                    </div>
+
+                    <div class="col-md-2">
 
                         <label class="form-label" for="appointment_type">
                             Appointment type
@@ -533,10 +634,10 @@ include __DIR__ . '/includes/header.php';
 
                     </div>
 
-                    <div class="col-md-3">
+                    <div class="col-12">
 
                         <label class="form-label" for="appointment_reason">
-                            Consultation context
+                            Consultation context *
                         </label>
 
                         <input id="appointment_reason"
@@ -551,7 +652,9 @@ include __DIR__ . '/includes/header.php';
 
                 </div>
 
-                <button type="submit" class="btn btn-primary mt-3">
+                <div id="apptValidationAlert" class="alert alert-danger py-2 px-3 small mt-3 mb-0 d-none"></div>
+
+                <button type="submit" id="apptSubmitBtn" class="btn btn-primary mt-3">
                     Add to My Calendar
                 </button>
 
@@ -614,8 +717,7 @@ include __DIR__ . '/includes/header.php';
     <?php else: ?>
 
         <p class="text-muted">
-            No appointments have been scheduled by this account
-            for this patient.
+            No appointments have been scheduled for this patient.
         </p>
 
     <?php endif; ?>
@@ -1049,5 +1151,141 @@ include __DIR__ . '/includes/header.php';
     <?php endif; ?>
 
 </section>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('scheduleConsultationForm');
+    if (!form) return;
+
+    const doctorSelect = document.getElementById('appt_doctor_user_id');
+    const dateInput = document.getElementById('appt_date_picker');
+    const timeInput = document.getElementById('appt_time_picker');
+    const hiddenStartsAt = document.getElementById('starts_at');
+    const errorAlert = document.getElementById('apptValidationAlert');
+    const submitBtn = document.getElementById('apptSubmitBtn');
+    const doctorLeaves = <?= json_encode($doctorLeavesById, JSON_UNESCAPED_UNICODE) ?>;
+
+    let fpInstance = null;
+
+    function getLocalDateStr(d = new Date()) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function getLocalNowDatetimeStr() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${getLocalDateStr(now)}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+
+    function getDisabledRangesForDoctor(docId) {
+        const ranges = doctorLeaves[String(docId)] || [];
+        return ranges.map((r) => ({ from: r.from, to: r.to }));
+    }
+
+    function isDateBlockedForDoctor(docId, dateStr) {
+        if (!docId || !dateStr) return false;
+        const ranges = doctorLeaves[String(docId)] || [];
+        return ranges.some((r) => r.from <= dateStr && dateStr <= r.to);
+    }
+
+    function syncFlatpickrDisabledDates() {
+        const docId = doctorSelect ? doctorSelect.value : '';
+        const todayStr = getLocalDateStr();
+        const disabledList = getDisabledRangesForDoctor(docId);
+
+        if (dateInput && dateInput.value && isDateBlockedForDoctor(docId, dateInput.value)) {
+            dateInput.value = '';
+        }
+
+        if (window.flatpickr && dateInput) {
+            if (!fpInstance) {
+                fpInstance = window.flatpickr(dateInput, {
+                    dateFormat: 'Y-m-d',
+                    minDate: todayStr,
+                    disable: disabledList,
+                    onChange: function () {
+                        validateAndSync();
+                    }
+                });
+            } else {
+                fpInstance.set('minDate', todayStr);
+                fpInstance.set('disable', disabledList);
+                if (!dateInput.value) {
+                    fpInstance.clear();
+                }
+            }
+        } else if (dateInput) {
+            dateInput.min = todayStr;
+        }
+    }
+
+    function validateAndSync() {
+        const docId = doctorSelect ? doctorSelect.value : '';
+        const dateVal = dateInput ? dateInput.value.trim() : '';
+        const timeVal = timeInput ? timeInput.value.trim() : '';
+        const todayStr = getLocalDateStr();
+        const nowDtStr = getLocalNowDatetimeStr();
+
+        let msg = '';
+        if (dateVal && dateVal < todayStr) {
+            msg = 'Past dates are blocked. Please select today or a future date.';
+        } else if (docId && dateVal && isDateBlockedForDoctor(docId, dateVal)) {
+            msg = `The selected doctor is unavailable on ${dateVal}. Please choose another date or doctor.`;
+            if (dateInput) dateInput.value = '';
+            if (fpInstance) fpInstance.clear();
+        } else if (dateVal && timeVal) {
+            const combined = `${dateVal}T${timeVal.slice(0, 5)}`;
+            if (combined <= nowDtStr) {
+                msg = 'Past dates and times are blocked. Please select a future time.';
+            }
+            if (hiddenStartsAt) {
+                hiddenStartsAt.value = combined;
+            }
+        } else if (hiddenStartsAt) {
+            hiddenStartsAt.value = '';
+        }
+
+        if (errorAlert) {
+            if (msg) {
+                errorAlert.textContent = msg;
+                errorAlert.classList.remove('d-none');
+            } else {
+                errorAlert.classList.add('d-none');
+            }
+        }
+        if (submitBtn) {
+            submitBtn.disabled = Boolean(msg);
+        }
+        return !msg;
+    }
+
+    if (doctorSelect) {
+        doctorSelect.addEventListener('change', function () {
+            syncFlatpickrDisabledDates();
+            validateAndSync();
+        });
+    }
+    if (dateInput) {
+        dateInput.addEventListener('change', validateAndSync);
+        dateInput.addEventListener('input', validateAndSync);
+    }
+    if (timeInput) {
+        timeInput.addEventListener('change', validateAndSync);
+        timeInput.addEventListener('input', validateAndSync);
+    }
+
+    form.addEventListener('submit', function (e) {
+        if (!validateAndSync() || !hiddenStartsAt || !hiddenStartsAt.value) {
+            e.preventDefault();
+        }
+    });
+
+    syncFlatpickrDisabledDates();
+    validateAndSync();
+});
+</script>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>
