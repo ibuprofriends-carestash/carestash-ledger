@@ -3,6 +3,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+date_default_timezone_set('Asia/Manila');
+
 $role = strtolower(trim((string)($_SESSION['ROLE'] ?? '')));
 if (!isset($_SESSION['USERID']) || ($role !== 'doctor' && $role !== 'admin')) {
     header('Location: ../index.php');
@@ -17,40 +19,172 @@ if (empty($_SESSION['csrf_token'])) {
 
 $doctorUserId = (int)$_SESSION['USERID'];
 $displayName = ucwords(strtolower(htmlspecialchars((string)($_SESSION['USERNAME'] ?? 'Doctor'))));
+$todayStr = date('Y-m-d');
 
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 
 $hasJunction = (bool)$pdo->query("SHOW TABLES LIKE 'patient_doctors'")->fetch();
-$hasLeavesTable = (bool)$pdo->query("SHOW TABLES LIKE 'doctor_leaves'")->fetch();
 $hasDocAvailTable = (bool)$pdo->query("SHOW TABLES LIKE 'doctor_availability'")->fetch();
 $hasAppointmentsTable = (bool)$pdo->query("SHOW TABLES LIKE 'appointments'")->fetch();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['add_leave', 'remove_leave'], true)) {
     $postedToken = $_POST['csrf_token'] ?? '';
-    $leaveDate = trim((string)($_POST['leave_date'] ?? ''));
+    $leaveStart = trim((string)($_POST['leave_start_date'] ?? ($_POST['leave_date'] ?? '')));
+    $leaveEnd = trim((string)($_POST['leave_end_date'] ?? ''));
     $leaveReason = trim((string)($_POST['reason'] ?? 'On Leave'));
     $redirectYm = preg_match('/^\d{4}-\d{2}$/', (string)($_POST['ym'] ?? '')) ? $_POST['ym'] : date('Y-m');
 
     if (!is_string($postedToken) || !hash_equals($_SESSION['csrf_token'], $postedToken)) {
         $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Session expired. Please try again.'];
-    } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $leaveDate)) {
-        $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Please choose a valid date.'];
-    } elseif (!$hasLeavesTable) {
-        $_SESSION['flash'] = ['type' => 'warning', 'message' => 'Run the doctor_leaves SQL first to save leave days.'];
+    } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $leaveStart)) {
+        $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Please choose a valid start date.'];
+    } elseif ($leaveStart < $todayStr) {
+        $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Past dates are blocked and cannot be modified.'];
+    } elseif (!$hasDocAvailTable) {
+        $_SESSION['flash'] = ['type' => 'warning', 'message' => 'The doctor_availability table was not found.'];
     } else {
+        // Inspect `doctor_availability` schema so ENUM status & NOT NULL columns always match
+        $colsMeta = $pdo->query("SHOW COLUMNS FROM `doctor_availability`")->fetchAll(PDO::FETCH_ASSOC);
+        $statusVal = 'Unavailable';
+        $extraCols = [];
+        $extraVals = [];
+
+        foreach ($colsMeta as $col) {
+            $field = (string)$col['Field'];
+            $lower = strtolower($field);
+            $type  = strtolower((string)$col['Type']);
+
+            if ($lower === 'status') {
+                if (strpos($type, 'enum(') === false || stripos($type, "'on leave'") !== false) {
+                    $statusVal = 'On Leave';
+                } elseif (preg_match("/enum\('([^']+)'/i", (string)$col['Type'], $m)) {
+                    $statusVal = stripos($type, "'unavailable'") !== false ? 'Unavailable' : $m[1];
+                }
+                continue;
+            }
+
+            if (in_array($lower, ['id', 'doctor_id', 'unavailable_from', 'unavailable_to', 'unavailable_note'], true)) {
+                continue;
+            }
+            if (strpos(strtolower((string)($col['Extra'] ?? '')), 'auto_increment') !== false) {
+                continue;
+            }
+            if (strtoupper((string)$col['Null']) === 'NO' && $col['Default'] === null) {
+                $extraCols[] = "`{$field}`";
+                if ($lower === 'doctor_name' || $lower === 'updated_by') {
+                    $extraVals[] = (string)($_SESSION['USERNAME'] ?? 'Doctor');
+                } elseif (preg_match('/int|decimal|float|double|numeric|bit|bool/', $type)) {
+                    $extraVals[] = 0;
+                } elseif (strpos($type, 'datetime') !== false || strpos($type, 'timestamp') !== false) {
+                    $extraVals[] = date('Y-m-d H:i:s');
+                } elseif (strpos($type, 'date') !== false) {
+                    $extraVals[] = $todayStr;
+                } else {
+                    $extraVals[] = '';
+                }
+            }
+        }
+
+        $insertCols = array_merge(['`doctor_id`', '`status`', '`unavailable_from`', '`unavailable_to`', '`unavailable_note`'], $extraCols);
+        $placeholders = implode(', ', array_fill(0, count($insertCols), '?'));
+        $insertSql = "INSERT INTO doctor_availability (" . implode(', ', $insertCols) . ") VALUES ({$placeholders})";
+
         if ($_POST['action'] === 'add_leave') {
-            $stmt = $pdo->prepare("
-                INSERT INTO doctor_leaves (doctor_user_id, leave_date, reason)
-                VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE reason = VALUES(reason)
-            ");
-            $stmt->execute([$doctorUserId, $leaveDate, $leaveReason !== '' ? $leaveReason : 'On Leave']);
-            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Marked ' . $leaveDate . ' as On Leave.'];
+            $effectiveEnd = $leaveEnd !== '' ? $leaveEnd : $leaveStart;
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $effectiveEnd)) {
+                $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Please choose a valid end date.'];
+            } elseif ($effectiveEnd < $leaveStart) {
+                $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Leave end date cannot be earlier than the start date.'];
+            } else {
+                $reasonText = $leaveReason !== '' ? $leaveReason : 'On Leave';
+
+                try {
+                    $pdo->beginTransaction();
+
+                    // Remove any overlapping rows in [leaveStart, effectiveEnd] before inserting the clean range
+                    $delOverlap = $pdo->prepare("
+                        DELETE FROM doctor_availability
+                        WHERE doctor_id = ?
+                          AND unavailable_from >= ?
+                          AND COALESCE(unavailable_to, unavailable_from) <= ?
+                    ");
+                    $delOverlap->execute([$doctorUserId, $leaveStart, $effectiveEnd]);
+
+                    $insStmt = $pdo->prepare($insertSql);
+                    $insStmt->execute(array_merge([$doctorUserId, $statusVal, $leaveStart, $effectiveEnd, $reasonText], $extraVals));
+
+                    $pdo->commit();
+
+                    $daysCount = (int)(new DateTimeImmutable($leaveStart))->diff(new DateTimeImmutable($effectiveEnd))->days + 1;
+                    $redirectYm = substr($leaveStart, 0, 7);
+                    $_SESSION['flash'] = [
+                        'type'    => 'success',
+                        'message' => $daysCount === 1
+                            ? 'Marked ' . $leaveStart . ' as On Leave (' . $reasonText . ').'
+                            : 'Marked ' . $daysCount . ' days (' . $leaveStart . ' to ' . $effectiveEnd . ') as On Leave (' . $reasonText . ').',
+                    ];
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log('[CareStash][doctor_availability] ' . $e->getMessage());
+                    $_SESSION['flash'] = [
+                        'type'    => 'danger',
+                        'message' => 'Unable to save leave dates: ' . $e->getMessage(),
+                    ];
+                }
+            }
         } else {
-            $stmt = $pdo->prepare("DELETE FROM doctor_leaves WHERE doctor_user_id = ? AND leave_date = ?");
-            $stmt->execute([$doctorUserId, $leaveDate]);
-            $_SESSION['flash'] = ['type' => 'info', 'message' => 'Removed leave mark for ' . $leaveDate . '.'];
+            // Remove single-day row or split a multi-day range in doctor_availability around $leaveStart (without relying on `id`)
+            $pdo->beginTransaction();
+            try {
+                $findStmt = $pdo->prepare("
+                    SELECT unavailable_from, unavailable_to, unavailable_note, status
+                    FROM doctor_availability
+                    WHERE doctor_id = ?
+                      AND unavailable_from IS NOT NULL
+                      AND unavailable_from <= ?
+                      AND COALESCE(unavailable_to, unavailable_from) >= ?
+                ");
+                $findStmt->execute([$doctorUserId, $leaveStart, $leaveStart]);
+                $matchingRows = $findStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                $delExact = $pdo->prepare("
+                    DELETE FROM doctor_availability
+                    WHERE doctor_id = ?
+                      AND unavailable_from = ?
+                      AND COALESCE(unavailable_to, unavailable_from) = ?
+                ");
+                $insSplit = $pdo->prepare($insertSql);
+
+                foreach ($matchingRows as $row) {
+                    $from = (string)$row['unavailable_from'];
+                    $to = (string)($row['unavailable_to'] ?: $row['unavailable_from']);
+                    $note = $row['unavailable_note'];
+                    $st = $row['status'] ?: $statusVal;
+
+                    $delExact->execute([$doctorUserId, $from, $to]);
+
+                    if ($from < $leaveStart) {
+                        $leftEnd = date('Y-m-d', strtotime('-1 day', strtotime($leaveStart)));
+                        $insSplit->execute(array_merge([$doctorUserId, $st, $from, $leftEnd, $note], $extraVals));
+                    }
+                    if ($to > $leaveStart) {
+                        $rightStart = date('Y-m-d', strtotime('+1 day', strtotime($leaveStart)));
+                        $insSplit->execute(array_merge([$doctorUserId, $st, $rightStart, $to, $note], $extraVals));
+                    }
+                }
+
+                $pdo->commit();
+                $_SESSION['flash'] = ['type' => 'info', 'message' => 'Removed leave mark for ' . $leaveStart . '.'];
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                error_log('[CareStash][doctor_availability] ' . $e->getMessage());
+                $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Unable to remove leave date: ' . $e->getMessage()];
+            }
         }
     }
 
@@ -87,20 +221,8 @@ $monthLabel = date('F Y', $firstDayTs);
 $monthStartDate = $ym . '-01';
 $monthEndDate = $ym . '-' . str_pad((string)$daysInMonth, 2, '0', STR_PAD_LEFT);
 
-// Collect leave days from doctor_leaves and/or doctor_availability range
+// Collect leave days from doctor_availability
 $leaveMap = [];
-if ($hasLeavesTable) {
-    $lStmt = $pdo->prepare("
-        SELECT leave_date, reason
-        FROM doctor_leaves
-        WHERE doctor_user_id = ? AND leave_date BETWEEN ? AND ?
-    ");
-    $lStmt->execute([$doctorUserId, $monthStartDate, $monthEndDate]);
-    foreach ($lStmt->fetchAll(PDO::FETCH_ASSOC) as $lr) {
-        $leaveMap[$lr['leave_date']] = $lr['reason'] ?: 'On Leave';
-    }
-}
-
 if ($hasDocAvailTable) {
     $avStmt = $pdo->prepare("
         SELECT unavailable_from, unavailable_to, unavailable_note, status
@@ -129,19 +251,17 @@ if ($hasDocAvailTable) {
 $appointmentsByDate = [];
 if ($hasAppointmentsTable && $hasJunction) {
     try {
-        if ($hasJunction) {
-            $aSql = "
-                SELECT a.id, a.patient_id, a.starts_at, a.appointment_type, a.status, p.full_name AS patient_name
-                FROM appointments a
-                LEFT JOIN patients p ON p.id = a.patient_id
-                INNER JOIN patient_doctors pd ON pd.patient_id = a.patient_id AND pd.doctor_user_id = ?
-                WHERE DATE(a.starts_at) BETWEEN ? AND ?
-                  AND a.status != 'Cancelled'
-                ORDER BY a.starts_at ASC
-            ";
-            $aStmt = $pdo->prepare($aSql);
-            $aStmt->execute([$doctorUserId, $monthStartDate, $monthEndDate]);
-        }
+        $aSql = "
+            SELECT a.id, a.patient_id, a.starts_at, a.appointment_type, a.status, p.full_name AS patient_name
+            FROM appointments a
+            LEFT JOIN patients p ON p.id = a.patient_id
+            INNER JOIN patient_doctors pd ON pd.patient_id = a.patient_id AND pd.doctor_user_id = ?
+            WHERE DATE(a.starts_at) BETWEEN ? AND ?
+              AND a.status != 'Cancelled'
+            ORDER BY a.starts_at ASC
+        ";
+        $aStmt = $pdo->prepare($aSql);
+        $aStmt->execute([$doctorUserId, $monthStartDate, $monthEndDate]);
 
         foreach ($aStmt->fetchAll(PDO::FETCH_ASSOC) as $ar) {
             $ts = strtotime((string)$ar['starts_at']);
@@ -181,8 +301,25 @@ if ($hasAppointmentsTable && $hasJunction) {
             padding: 0.45rem;
             font-size: 0.82rem;
         }
+        .doc-cal-past {
+            background-color: #f1f3f5 !important;
+            color: #adb5bd;
+            background-image: repeating-linear-gradient(
+                -45deg,
+                transparent,
+                transparent 8px,
+                rgba(0, 0, 0, 0.025) 8px,
+                rgba(0, 0, 0, 0.025) 16px
+            );
+        }
+        .doc-cal-past .badge {
+            opacity: 0.65;
+        }
         .doc-cal-leave {
             background-color: #fff3cd !important;
+        }
+        .doc-cal-leave.doc-cal-past {
+            background-color: #f8efd4 !important;
         }
         .doc-cal-today {
             outline: 2px solid #198754;
@@ -227,9 +364,10 @@ if ($hasAppointmentsTable && $hasJunction) {
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
                     <div>
                         <h2 class="h5 text-success mb-1">My Clinic Calendar — <?= htmlspecialchars($monthLabel) ?></h2>
-                        <div class="d-flex gap-3 small text-muted">
+                        <div class="d-flex gap-3 small text-muted flex-wrap">
                             <span><span class="badge bg-success">&nbsp;</span> Scheduled Appointment</span>
                             <span><span class="badge bg-warning text-dark">&nbsp;</span> Doctor On Leave</span>
+                            <span><span class="badge bg-secondary bg-opacity-25 text-dark border">&nbsp;</span> Past / Closed Date</span>
                         </div>
                     </div>
 
@@ -245,16 +383,23 @@ if ($hasAppointmentsTable && $hasJunction) {
                     <input type="hidden" name="action" value="add_leave">
                     <input type="hidden" name="ym" value="<?= htmlspecialchars($ym) ?>">
 
-                    <div class="col-sm-4 col-md-3">
-                        <label class="form-label small fw-semibold mb-1" for="leave_date">Mark Leave Date</label>
-                        <input id="leave_date" type="date" name="leave_date" class="form-control form-control-sm" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required>
+                    <div class="col-sm-6 col-md-3">
+                        <label class="form-label small fw-semibold mb-1" for="leave_start_date">Leave Start Date *</label>
+                        <input id="leave_start_date" type="date" name="leave_start_date" class="form-control form-control-sm"
+                               min="<?= htmlspecialchars($todayStr) ?>"
+                               value="<?= htmlspecialchars($todayStr) ?>" required>
                     </div>
-                    <div class="col-sm-5 col-md-4">
+                    <div class="col-sm-6 col-md-3">
+                        <label class="form-label small fw-semibold mb-1" for="leave_end_date">Leave End Date (Optional)</label>
+                        <input id="leave_end_date" type="date" name="leave_end_date" class="form-control form-control-sm"
+                               min="<?= htmlspecialchars($todayStr) ?>">
+                    </div>
+                    <div class="col-sm-8 col-md-4">
                         <label class="form-label small fw-semibold mb-1" for="leave_reason">Leave Note (Optional)</label>
                         <input id="leave_reason" type="text" name="reason" class="form-control form-control-sm" placeholder="e.g., On Leave, Conference">
                     </div>
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-sm btn-warning">Set Leave Day</button>
+                    <div class="col-sm-4 col-md-2">
+                        <button type="submit" class="btn btn-sm btn-warning w-100">Set Leave</button>
                     </div>
                 </form>
 
@@ -273,7 +418,6 @@ if ($hasAppointmentsTable && $hasJunction) {
                         </thead>
                         <tbody>
                             <?php
-                            $todayStr = date('Y-m-d');
                             $cellIndex = 0;
                             echo '<tr>';
 
@@ -288,18 +432,20 @@ if ($hasAppointmentsTable && $hasJunction) {
                                 }
 
                                 $dateStr = sprintf('%04d-%02d-%02d', $year, $month, $day);
+                                $isPast = ($dateStr < $todayStr);
                                 $isLeave = isset($leaveMap[$dateStr]);
                                 $isToday = ($dateStr === $todayStr);
                                 $dayAppts = $appointmentsByDate[$dateStr] ?? [];
 
                                 $cellClasses = ['doc-cal-cell'];
+                                if ($isPast) $cellClasses[] = 'doc-cal-past';
                                 if ($isLeave) $cellClasses[] = 'doc-cal-leave';
                                 if ($isToday) $cellClasses[] = 'doc-cal-today';
                                 ?>
                                 <td class="<?= implode(' ', $cellClasses) ?>">
                                     <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <span class="fw-bold <?= $isToday ? 'text-success' : '' ?>"><?= $day ?></span>
-                                        <?php if ($hasLeavesTable && $isLeave): ?>
+                                        <span class="fw-bold <?= $isToday ? 'text-success' : ($isPast ? 'text-muted' : '') ?>"><?= $day ?></span>
+                                        <?php if ($hasDocAvailTable && $isLeave && !$isPast): ?>
                                             <form method="POST" action="index.php?ym=<?= htmlspecialchars($ym) ?>" class="d-inline">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
                                                 <input type="hidden" name="action" value="remove_leave">
@@ -350,6 +496,20 @@ if ($hasAppointmentsTable && $hasJunction) {
         </div>
     </div>
 
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const startInput = document.getElementById('leave_start_date');
+            const endInput = document.getElementById('leave_end_date');
+            if (startInput && endInput) {
+                startInput.addEventListener('change', function () {
+                    endInput.min = startInput.value;
+                    if (endInput.value && endInput.value < startInput.value) {
+                        endInput.value = startInput.value;
+                    }
+                });
+            }
+        });
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     </div>
 </main>
